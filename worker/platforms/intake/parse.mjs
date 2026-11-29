@@ -10,9 +10,11 @@
 |
 */
 
+import { normalizeExtra, pickState, extraRow, TENURES as TENURE_LIST } from "./fields.mjs";
+
 export const CATEGORIES = ["Residential", "Commercial", "Industrial", "Land"];
 export const PURPOSES = ["For Sale", "For Rent"];
-export const TENURES = ["Freehold", "Leasehold"];
+export const TENURES = TENURE_LIST;
 export const DEFAULT_STATE = "Perak";
 export const MAX_TEXT_FOR_AI = 6000;
 
@@ -36,14 +38,32 @@ RULES
 - Use ONLY facts that are written in the post. If a fact is not there, use null. Never guess, never fill in from general knowledge.
 - Do not copy the agent's wording or marketing sentences. Do not include any person's name, phone number, email or link.
 - price is a number in RM (no commas, no "RM"). "430k" is 430000. "1.2m" is 1200000. If the post gives a range or "nego" only, use the number stated.
-- purpose is "For Sale" or "For Rent". category is one of Residential, Commercial, Industrial, Land (houses, condos and apartments are Residential; shops and offices are Commercial; factories and warehouses are Industrial).
-- bedrooms and bathrooms are whole numbers. built_up and land_size are the size text as written with its unit (for example "1,650 sqft"). tenure is "Freehold" or "Leasehold" only if stated.
-- area is the neighbourhood or township, city is the town, state is the Malaysian state, each only if written.
-- category is decided by the kind of BUILDING (or land) being advertised. Ignore the words "land title", "title type" and hashtags when you choose it: a warehouse with "Land Title: Commercial" is still Industrial.
+- purpose is "For Sale" or "For Rent".
+- category is decided by the kind of BUILDING (or land) being advertised: Residential (houses, condos, apartments), Commercial (shops, offices, retail), Industrial (factories, warehouses), Land (land only, no building). Ignore the words "land title", "title type" and hashtags when you choose it: a warehouse with "Land Title: Commercial" is still Industrial.
 - title is a short factual title you build from the facts, such as "3-bedroom double-storey terrace, Taman Canning". Do not use words like "best", "rare", "must see".
+- area is the neighbourhood or township, city is the town, postal_code is the 5-digit postcode, address is a street, lot or road name only if the post writes one. state is one of: Perak, Selangor, Kuala Lumpur, Penang, Johor, Kedah, Kelantan, Melaka, Negeri Sembilan, Pahang, Perlis, Sabah, Sarawak, Terengganu.
+- bedrooms, bathrooms and parking_spaces are whole numbers ("3+1 bedrooms" is 4). built_up and land_size are the size text as written with its unit (for example "1,650 sqft", "110' x 120'", "3.09 acres").
+- For these fields use EXACTLY one of the listed words, or null:
+  tenure: Freehold | Leasehold
+  title_type: Individual | Strata | Master Title
+  facing: North | South | East | West | North East | North West | South East | South West
+  unit_type: Intermediate | Corner Lot | End Lot | Duplex | Triplex | Penthouse | Studio | Soho | Sovo | Loft | Dual Key | Ground Floor Unit | Garden Unit
+  furnishing (houses and condos): Fully Furnished | Partially Furnished | Unfurnished
+  property_type (houses and condos only): Bungalow / Villa | Semi-Detached House | Terrace / Link House | Condominium
+  property_sub_type for Bungalow / Villa: Bungalow | Zero-Lot Bungalow | Link Bungalow | Bungalow Land | Twin Villas
+  property_sub_type for Semi-Detached House: Semi-Detached House | Cluster House
+  property_sub_type for Terrace / Link House: Terrace House | 1-storey Terraced House | 1.5-storey Terraced House | 2-storey Terrace House | 2.5-storey Terraced House | 3-storey Terraced House | 3.5-storey Terraced House | 4-storey Terraced House | 4.5-storey Terraced House | Townhouse
+  property_sub_type for Commercial: Office | Shop | Shop / Office | Retail Space | Retail Office | Sofo | Soho | Sovo | Commercial bungalow | Commercial semi-D | Hotel / Resort | Commercial Land
+  property_sub_type for Industrial: Factory | Industrial Land | Warehouse | Cluster factory | Semi-D factory | Detached factory | Terrace factory
+  condition (shops, offices, factories): Bare | Partially fitted | Fully fitted
+  electricity_phase (shops, offices, factories): 1 Phase | 3 Phase
+  zoning (factories): Light Industrial | Medium Industrial | Heavy Industrial | Other
+  land_type (Land only): Residential Land | Commercial Land | Industrial Land | Agriculture Land
+- power_supply is the electricity supply as written, such as "60 Amps". ceiling_height is the building, eaves or ceiling height with its unit, such as "40 ft".
+- highlights is a list of up to 6 short FACTS about the property taken from the post (for example "Freehold", "Corner lot", "3-phase power, 60 Amps", "Near Ipoh town"). Do not copy sentences or use sales words.
 
 Return ONLY a JSON object with exactly these keys:
-title, category, purpose, price, area, city, state, bedrooms, bathrooms, built_up, land_size, tenure`;
+title, category, purpose, price, address, area, city, state, postal_code, bedrooms, bathrooms, parking_spaces, built_up, land_size, tenure, title_type, facing, unit_type, furnishing, property_type, property_sub_type, condition, electricity_phase, power_supply, ceiling_height, zoning, land_type, highlights`;
 
 const str = (v, max = 80) => {
   if (typeof v !== "string") return null;
@@ -108,15 +128,16 @@ export function normalizeFields(input) {
     price,
     area: area ?? "",
     city: str(raw.city),
-    state: str(raw.state) ?? DEFAULT_STATE,
+    state: pickState(raw.state) ?? DEFAULT_STATE,
     bedrooms: whole(raw.bedrooms, 30),
     bathrooms: whole(raw.bathrooms, 30),
     built_up: str(raw.built_up, 40),
     land_size: str(raw.land_size, 40),
     tenure: TENURES.includes(raw.tenure) ? raw.tenure : null,
   };
-  if (!str(raw.state)) notes.push(`State not written in the post: set to ${DEFAULT_STATE}, please check.`);
+  if (!pickState(raw.state)) notes.push(`State not written in the post: set to ${DEFAULT_STATE}, please check.`);
   if (!fields.title) fields.title = "Imported listing: please check";
+  Object.assign(fields, normalizeExtra(raw, fields.category));
   return { fields, notes };
 }
 
@@ -137,9 +158,8 @@ export function buildPropertyRow(fields, cobrokeAgentName) {
     state: fields.state,
     land_size: fields.category === "Commercial" ? null : fields.land_size,
     built_up: isLand ? null : fields.built_up,
-    bedrooms: fields.category === "Residential" ? fields.bedrooms : null,
-    bathrooms: fields.category === "Residential" ? fields.bathrooms : null,
     tenure: fields.tenure,
+    ...extraRow(fields),
   };
 }
 
