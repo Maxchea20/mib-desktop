@@ -65,38 +65,89 @@ async function postDialog(page) {
   return bestLength >= 60 ? best : null;
 }
 
-/**
- * The text of the post: from the pop-up when there is one, else the first article on the page, else the main region.
- * Never the whole page: that would pull in menus and other people's posts.
- */
-async function readPostText(page) {
-  const dialog = await postDialog(page);
-  const regions = [];
-  if (dialog) regions.push({ region: dialog, from: "the post pop-up" });
-  regions.push({ region: page.locator(ARTICLE).first(), from: ARTICLE }, { region: page.locator(MAIN).first(), from: MAIN });
-  for (const { region, from } of regions) {
-    if ((await region.count()) === 0) continue;
-    await openSeeMore(region);
-    await sleep(800);
-    const text = ((await region.innerText({ timeout: 5000 }).catch(() => "")) ?? "").trim();
-    if (text.length >= 20) return { text, from };
-  }
-  return { text: "", from: "" };
-}
+/** Words that show a piece of text is a property advertisement (in English or Malay). */
+export const PROPERTY_WORDS = /(\brm\s?[\d,.]+|for rent|for sale|rental|selling price|asking|sq\.?\s?ft|sqft|bedrooms?|acres?|built[- ]?up|land size|freehold|leasehold|\b(di)?jual\b|\b(di)?sewa(kan)?\b|tanah)/i;
 
 /**
- * The part of the page that holds THE post: the pop-up when there is one (the page behind it is the home feed,
- * with other people's posts and photos), otherwise the first article, otherwise the main region.
- * Photos and photo links are only ever taken from inside this part.
+ * Which part of the page is THE post. Facebook has many windows and panels (chat, notifications, the home feed behind
+ * a pop-up). The part that looks like a post AND talks about property wins. Order:
+ *   0 a post-like pop-up about property, 1 any pop-up about property, 2 an article about property, 3 the main
+ *   part about property, 4 a post-like pop-up, 5 the pop-up with the most text, 6 the first article, 7 the main part.
+ * Returns { region, label, tier, summary } or null. The summary lists every candidate, to understand a bad pick.
  */
-async function postRegion(page) {
-  const dialog = await postDialog(page);
-  if (dialog) return { region: dialog, popup: true };
-  for (const selector of [ARTICLE, MAIN]) {
-    const region = page.locator(selector).first();
-    if ((await region.count()) > 0) return { region, popup: false };
+/** Facebook's own panels (chat, notifications, contacts). They are never the post, whatever their length. */
+export const PANEL_TEXT = /^\s*(chats?\b|notifications?\b|messenger\b|contacts\b|menu\b)|chat history is missing|enter your pin|restore chat history|active contacts|has new content|friend requests/i;
+
+export function chooseCandidate(cands) {
+  const all = cands.filter((c) => c.text.length >= 20);
+  // chat and notification panels are left out whenever anything else is available
+  const real = all.filter((c) => !PANEL_TEXT.test(c.text.slice(0, 400)));
+  const usable = real.length > 0 ? real : all;
+  const tierOf = (c) => {
+    const prop = PROPERTY_WORDS.test(c.text);
+    if (c.kind === "dialog") return c.postLike && prop ? 0 : prop ? 1 : c.postLike ? 4 : 5;
+    if (c.kind === "article") return prop ? 2 : 6;
+    return prop ? 3 : 7;
+  };
+  const ranked = usable
+    .map((c, i) => ({ c, tier: tierOf(c), i }))
+    .sort((x, y) => x.tier - y.tier || y.c.text.length - x.c.text.length || x.i - y.i);
+  // a pop-up with only chatter (tier 5) is not worth choosing over an article or the main part
+  const best = ranked.find((r) => r.tier !== 5) ?? ranked[0];
+  return best ? { ...best.c, tier: best.tier } : null;
+}
+
+const PICKED = new WeakMap();
+
+async function collectCandidates(page) {
+  const out = [];
+  for (const d of await page.locator(DIALOG).all()) {
+    const text = ((await d.innerText({ timeout: 3000 }).catch(() => "")) ?? "").trim();
+    const postLike = (await d.locator(ARTICLE).count().catch(() => 0)) > 0 || /'s Post\b/i.test(text) || /Comment as /i.test(text);
+    out.push({ kind: "dialog", label: "a pop-up", region: d, text, postLike });
   }
-  return null;
+  const articles = await page.locator(ARTICLE).all();
+  for (const a of articles.slice(0, 8)) {
+    const text = ((await a.innerText({ timeout: 3000 }).catch(() => "")) ?? "").trim();
+    out.push({ kind: "article", label: "an article", region: a, text, postLike: false });
+  }
+  const main = page.locator(MAIN).first();
+  if ((await main.count()) > 0) {
+    const text = ((await main.innerText({ timeout: 3000 }).catch(() => "")) ?? "").trim();
+    out.push({ kind: "main", label: "the main part", region: main, text, postLike: false });
+  }
+  return out;
+}
+
+/** A short list of what was on the page, for the notes and the debug file. */
+function describeCandidates(cands, chosen) {
+  return cands
+    .map((c) => `[${c.kind}${c.postLike ? ", post-like" : ""}, ${c.text.length} chars${c === chosen ? ", CHOSEN" : ""}: "${c.text.replace(/\s+/g, " ").slice(0, 70)}"]`)
+    .join(" ");
+}
+
+/** Chooses the part of the page that holds the post, once per page load. */
+export async function pickPostRegion(page) {
+  const cands = await collectCandidates(page);
+  const chosen = chooseCandidate(cands);
+  const picked = chosen ? { region: chosen.region, label: chosen.label, tier: chosen.tier, popup: chosen.kind === "dialog", summary: describeCandidates(cands, cands.find((c) => c.region === chosen.region)) } : { region: null, label: "", tier: -1, popup: false, summary: describeCandidates(cands, null) };
+  PICKED.set(page, picked);
+  return picked;
+}
+
+async function postRegion(page) {
+  const picked = PICKED.get(page) ?? (await pickPostRegion(page));
+  return picked.region ? { region: picked.region, popup: picked.popup, label: picked.label, summary: picked.summary } : null;
+}
+
+/** The text of the post: from the chosen part of the page, with every "See more" opened. */
+async function readPostText(page) {
+  const found = await postRegion(page);
+  if (!found) return { text: "", from: "", summary: PICKED.get(page)?.summary ?? "" };
+  await openSeeMore(found.region);
+  await sleep(800);
+  const text = ((await found.region.innerText({ timeout: 5000 }).catch(() => "")) ?? "").trim();
+  return { text, from: found.popup ? "the post pop-up" : found.label, summary: found.summary };
 }
 
 /** Photo addresses visible in the post (big ones, from Facebook's image servers), from inside the post only. */
@@ -285,9 +336,11 @@ export async function captureFacebookPost(url, { profileDir, log = console }) {
       await letPageLoad(page, log);
     }
 
+    const picked = await pickPostRegion(page);
+    log.log(`Becky chose ${picked.label || "nothing"} as the post (tier ${picked.tier}). On the page: ${picked.summary}`);
     const { text, from } = await readPostText(page);
     if (text) log.log(`Becky read ${text.length} characters of text from ${from}.`);
-    const where = await describePage(page);
+    const where = `${await describePage(page)} ${picked.summary}`;
     if (!text) {
       const shot = await saveDebug(page, log);
       notes.push(`The post text could not be read. ${where}${shot ? ` Screenshot: ${shot}` : ""}`);
@@ -327,4 +380,4 @@ export async function captureFacebookPost(url, { profileDir, log = console }) {
 }
 
 // For tests of the page-reading steps only.
-export const _internals = { readPostText, visiblePhotos, postDialog, describePage, firstPhotoHref, walkPhotoViewer };
+export const _internals = { readPostText, visiblePhotos, postDialog, describePage, firstPhotoHref, walkPhotoViewer, pickPostRegion, postRegion };

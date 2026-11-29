@@ -116,6 +116,12 @@ export async function handleListingIntake(job, { supabase, workerName = "Becky",
       notes.push(...fieldNotes);
     }
 
+    // Nothing useful and no photos: do not make an empty draft. Say what was read, so the cause can be found.
+    if (isEmptyFacts(fields) && captured.photos.length === 0) {
+      saveDebugFile(job.id, { url, where: captured.where, text: captured.text, answers, notes });
+      throw new Error(`Nothing useful could be read from this post, so no draft was made. The text began: "${snippet(captured.text)}". ${(captured.where ?? "").slice(0, 600)}`);
+    }
+
     // The kind of building in the words of the post wins over a wrong guess by the AI
     if (!isEmptyFacts(fields)) {
       const fixed = reconcileCategory(fields, captured.text);
