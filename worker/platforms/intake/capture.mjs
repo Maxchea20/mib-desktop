@@ -84,17 +84,41 @@ async function readPostText(page) {
   return { text: "", from: "" };
 }
 
-/** Photo addresses visible in the post (big ones, from Facebook's image servers): in the pop-up, else the article, else the main region. */
-async function visiblePhotos(page) {
-  for (const selector of [DIALOG, ARTICLE, MAIN]) {
-    const found = await page
-      .locator(`${selector} img`)
-      .evaluateAll((imgs) => imgs.map((i) => ({ src: i.currentSrc || i.src, w: i.naturalWidth, h: i.naturalHeight })))
-      .catch(() => []);
-    const good = found.filter((p) => isPostPhoto(p.src, p.w, p.h));
-    if (good.length > 0) return good;
+/**
+ * The part of the page that holds THE post: the pop-up when there is one (the page behind it is the home feed,
+ * with other people's posts and photos), otherwise the first article, otherwise the main region.
+ * Photos and photo links are only ever taken from inside this part.
+ */
+async function postRegion(page) {
+  const dialog = await postDialog(page);
+  if (dialog) return { region: dialog, popup: true };
+  for (const selector of [ARTICLE, MAIN]) {
+    const region = page.locator(selector).first();
+    if ((await region.count()) > 0) return { region, popup: false };
   }
-  return [];
+  return null;
+}
+
+/** Photo addresses visible in the post (big ones, from Facebook's image servers), from inside the post only. */
+async function visiblePhotos(page) {
+  const found = await postRegion(page);
+  if (!found) return [];
+  const imgs = await found.region
+    .locator("img")
+    .evaluateAll((list) => list.map((i) => ({ src: i.currentSrc || i.src, w: i.naturalWidth, h: i.naturalHeight })))
+    .catch(() => []);
+  return imgs.filter((p) => isPostPhoto(p.src, p.w, p.h));
+}
+
+/** The address of the first photo of the post (never a photo from the page behind a pop-up). */
+async function firstPhotoHref(page) {
+  const found = await postRegion(page);
+  if (!found) return null;
+  return found.region
+    .locator('a[href*="/photo"]')
+    .first()
+    .getAttribute("href", { timeout: 4000 })
+    .catch(() => null);
 }
 
 /** A few plain facts about the page, to understand a failure without seeing the screen. */
@@ -120,19 +144,24 @@ async function describePage(page) {
  * until a photo repeats.
  */
 async function walkPhotoViewer(page, seen, out, log) {
-  const href = await page
-    .locator(`${DIALOG} a[href*="/photo"], ${ARTICLE} a[href*="/photo"], ${MAIN} a[href*="/photo"]`)
-    .first()
-    .getAttribute("href", { timeout: 4000 })
-    .catch(() => null);
+  const href = await firstPhotoHref(page);
   if (!href) {
     log.log("Becky: no photo link found to open the viewer.");
     return;
   }
   try {
-    await page.goto(new URL(href, page.url()).toString(), { waitUntil: "domcontentloaded" });
+    const first = new URL(href, page.url());
+    // A photo address carries the id of its photo set ("set=..."). Stepping stops if the set ever changes,
+    // so Becky can never wander into somebody's other photos.
+    const photoSet = first.searchParams.get("set");
+    await page.goto(first.toString(), { waitUntil: "domcontentloaded" });
     await sleep(6000);
     for (let step = 0; step < MAX_PHOTOS && out.length < MAX_PHOTOS; step++) {
+      const nowSet = new URL(page.url()).searchParams.get("set");
+      if (photoSet && nowSet && nowSet !== photoSet) {
+        log.log("Becky: the photo viewer left the post's photo set, so she stopped.");
+        break;
+      }
       const imgs = await page
         .locator("img")
         .evaluateAll((list) => list.map((i) => ({ src: i.currentSrc || i.src, w: i.naturalWidth, h: i.naturalHeight })))
@@ -253,4 +282,4 @@ export async function captureFacebookPost(url, { profileDir, log = console }) {
 }
 
 // For tests of the page-reading steps only.
-export const _internals = { readPostText, visiblePhotos, postDialog, describePage };
+export const _internals = { readPostText, visiblePhotos, postDialog, describePage, firstPhotoHref };
