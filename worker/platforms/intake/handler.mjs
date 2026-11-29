@@ -7,6 +7,7 @@ import { captureFacebookPost } from "./capture.mjs";
 import { createDraft } from "./import.mjs";
 import { isEmptyFacts, normalizeFields, reconcileCategory, redactContacts, snippet, summaryNote } from "./parse.mjs";
 import { enrichFromText } from "./fields.mjs";
+import { buildTitle } from "./title.mjs";
 
 /*
 |--------------------------------------------------------------------------
@@ -119,15 +120,15 @@ export async function handleListingIntake(job, { supabase, workerName = "Becky",
 
     // Nothing useful and no photos: do not make an empty draft. Say what was read, so the cause can be found.
     if (isEmptyFacts(fields) && captured.photos.length === 0) {
-      // Details the AI left empty, filled from clear words in the post (never changing what the AI gave)
+      saveDebugFile(job.id, { url, where: captured.where, text: captured.text, answers, notes });
+      throw new Error(`Nothing useful could be read from this post, so no draft was made. The text began: "${snippet(captured.text)}". ${(captured.where ?? "").slice(0, 600)}`);
+    }
+
+    // Details the AI left empty, filled from clear words in the post (never changing what the AI gave)
     if (!isEmptyFacts(fields)) {
       const more = enrichFromText(fields, captured.text);
       fields = more.fields;
       if (more.note) notes.push(more.note);
-    }
-
-    saveDebugFile(job.id, { url, where: captured.where, text: captured.text, answers, notes });
-      throw new Error(`Nothing useful could be read from this post, so no draft was made. The text began: "${snippet(captured.text)}". ${(captured.where ?? "").slice(0, 600)}`);
     }
 
     // The kind of building in the words of the post wins over a wrong guess by the AI
@@ -136,6 +137,9 @@ export async function handleListingIntake(job, { supabase, workerName = "Becky",
       fields = fixed.fields;
       if (fixed.note) notes.push(fixed.note);
     }
+
+    // Our title style, built from the facts (not the AI's own wording)
+    if (!isEmptyFacts(fields)) fields = { ...fields, title: buildTitle(fields) };
 
     saveDebugFile(job.id, { url, where: captured.where, text: captured.text, answers, notes });
 
