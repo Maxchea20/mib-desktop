@@ -136,3 +136,15 @@ test("when the words are unclear or mixed, the AI's answer is kept", async () =>
   assert.deepEqual(reconcileCategory({ category: "Industrial" }, "warehouse for rent"), { fields: { category: "Industrial" }, note: null });
   assert.deepEqual(reconcileCategory({ category: "Commercial" }, "nothing clear here").note, null);
 });
+
+test("full-size photos with their size in the address are kept; only small profile pictures are dropped", () => {
+  const base = "https://scontent.fkul6-4.fna.fbcdn.net/v/t39.30808-6/";
+  assert.equal(isPostPhoto(base + "123_n.jpg?stp=dst-jpg_s960x960_tt6&_nc_cat=110", 960, 960), true);
+  assert.equal(isPostPhoto(base + "123_n.jpg?stp=dst-jpg_s720x720&x=1", 720, 540), true);
+  assert.equal(isPostPhoto(base + "123_n.jpg?cstp=mx1448x1086&ctp=s590x590&_nc_cat=110", 590, 590), true);
+  assert.equal(isPostPhoto(base + "123_n.jpg?stp=dst-jpg_p526x296_tt6", 526, 296), true);
+  assert.equal(isPostPhoto(base + "p50x50/avatar.jpg", 960, 960), false);
+  assert.equal(isPostPhoto(base + "avatar.jpg?stp=c0.0.40.40a_cp0_dst-jpg_s40x40", 960, 960), false);
+  assert.equal(isPostPhoto(base + "avatar.jpg?stp=dst-jpg_s200x200", 960, 960), false);
+  assert.equal(isPostPhoto(base + "123_n.jpg?stp=dst-jpg_s960x960", 100, 100), false); // too small on screen
+});

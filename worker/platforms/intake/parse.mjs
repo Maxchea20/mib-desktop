@@ -147,13 +147,22 @@ export function buildPropertyRow(fields, cobrokeAgentName) {
 export const photoTypeFor = (n) => `Photo ${n}`;
 export const photoFileFor = (n) => `Photo_${n}.jpg`;
 
-/** Keep image addresses that look like real post photos: Facebook's image servers, big enough, not profile pictures or emoji. */
-export function isPostPhoto(src, width = 0, height = 0) {
-  if (typeof src !== "string" || !/^https:\/\//.test(src)) return false;
-  if (!/(fbcdn\.net|scontent)/i.test(src)) return false;
-  if (/emoji|static\.xx|rsrc\.php|\/p\d{2,3}x\d{2,3}\/|s\d{2,3}x\d{2,3}|_s\d{2,3}x\d{2,3}/i.test(src)) return false;
-  return Math.min(width, height) >= 280;
+/** Why a picture is, or is not, taken as a post photo: "ok" or a short reason (also used to explain a run that found none). */
+export function photoVerdict(src, width = 0, height = 0) {
+  if (typeof src !== "string" || !/^https:\/\//.test(src)) return "not an https address";
+  if (!/(fbcdn\.net|scontent)/i.test(src)) return "not from Facebook's image servers";
+  if (/emoji|static\.xx|rsrc\.php/i.test(src)) return "an icon or emoji";
+  // Facebook puts the size of a picture in its address ("p50x50", "s40x40" for a profile picture, but also
+  // "s960x960" for a full photo). Only the SMALL ones (200 px or less) are profile pictures and icons.
+  for (const m of src.matchAll(/(?:^|[/_=&])[sp](\d{2,4})x(\d{2,4})(?=[/_&=?.]|$)/gi)) {
+    if (Math.max(Number(m[1]), Number(m[2])) <= 200) return "a small profile-size picture";
+  }
+  if (Math.min(width, height) < 280) return `too small on screen (${width}x${height})`;
+  return "ok";
 }
+
+/** Keep image addresses that look like real post photos: Facebook's image servers, big enough, not profile pictures or emoji. */
+export const isPostPhoto = (src, width = 0, height = 0) => photoVerdict(src, width, height) === "ok";
 
 /** Same photo seen twice (different size parameters) counts once. */
 export function photoKey(src) {
