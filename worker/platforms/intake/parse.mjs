@@ -40,7 +40,7 @@ RULES
 - price is a number in RM (no commas, no "RM"). "430k" is 430000. "1.2m" is 1200000. If the post gives a range or "nego" only, use the number stated.
 - purpose is "For Sale" or "For Rent".
 - category is decided by the kind of BUILDING (or land) being advertised: Residential (houses, condos, apartments), Commercial (shops, offices, retail), Industrial (factories, warehouses), Land (land only, no building). Ignore the words "land title", "title type" and hashtags when you choose it: a warehouse with "Land Title: Commercial" is still Industrial.
-- title is a short factual title you build from the facts, such as "3-bedroom double-storey terrace, Taman Canning". Do not use words like "best", "rare", "must see".
+- title is a short factual title you build from the facts, in the style "Taman Canning, Ipoh | Freehold 1-storey Terraced House" (area, city | tenure and kind of property, plus "For Rent" when it is for rent). Do not use words like "best", "rare", "must see".
 - area is the neighbourhood or township, city is the town, postal_code is the 5-digit postcode, address is a street, lot or road name only if the post writes one. state is one of: Perak, Selangor, Kuala Lumpur, Penang, Johor, Kedah, Kelantan, Melaka, Negeri Sembilan, Pahang, Perlis, Sabah, Sarawak, Terengganu.
 - bedrooms, bathrooms and parking_spaces are whole numbers ("3+1 bedrooms" is 4). built_up and land_size are the size text as written with its unit (for example "1,650 sqft", "110' x 120'", "3.09 acres").
 - For these fields use EXACTLY one of the listed words, or null:
