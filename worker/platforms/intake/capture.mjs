@@ -2,7 +2,7 @@ import { chromium } from "playwright";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { isPostPhoto, photoKey } from "./parse.mjs";
+import { isPostPhoto, photoKey, photoVerdict } from "./parse.mjs";
 
 /*
 |--------------------------------------------------------------------------
@@ -170,6 +170,27 @@ async function firstPhotoHref(page) {
     .first()
     .getAttribute("href", { timeout: 4000 })
     .catch(() => null);
+}
+
+/** What pictures are in the chosen part of the page, and why each was kept or not (to understand a run that found no photos). */
+async function imageReport(page, wholePage = false) {
+  const found = wholePage ? null : await postRegion(page);
+  const scope = found ? found.region : page;
+  const imgs = await scope
+    .locator("img")
+    .evaluateAll((list) => list.map((i) => ({ src: i.currentSrc || i.src || "", w: i.naturalWidth, h: i.naturalHeight })))
+    .catch(() => []);
+  if (imgs.length === 0) return "There are no pictures (img) in the post area.";
+  const short = (src) => {
+    try {
+      const u = new URL(src);
+      return `${u.hostname.split(".")[0]}/${(u.pathname.split("/").pop() || "").slice(0, 24)}`;
+    } catch {
+      return src.slice(0, 30) || "(no address)";
+    }
+  };
+  const lines = imgs.slice(0, 8).map((p) => `${short(p.src)} ${p.w}x${p.h}: ${photoVerdict(p.src, p.w, p.h)}`);
+  return `Pictures in the post area (${imgs.length}): ${lines.join("; ")}.`;
 }
 
 /** A few plain facts about the page, to understand a failure without seeing the screen. */
@@ -356,11 +377,18 @@ export async function captureFacebookPost(url, { profileDir, log = console }) {
         grid.push(p.src);
       }
     }
+    const postImages = await imageReport(page).catch(() => ""); // read before the viewer changes the page
     const viewer = await walkPhotoViewer(page, log);
     const srcs = mergePhotos(viewer, grid);
     const expected = grid.length + hiddenPhotoCount(text);
     log.log(`Becky: the post grid shows ${grid.length} photo(s), the viewer gave ${viewer.length}, ${srcs.length} to download${expected > grid.length ? ` (the post has about ${expected})` : ""}.`);
     if (expected > srcs.length) notes.push(`The post has about ${expected} photos, but only ${srcs.length} could be found.`);
+    if (srcs.length === 0) {
+      const viewerImages = await imageReport(page, true).catch(() => "");
+      const report = `In the post: ${postImages} On the photo viewer page: ${viewerImages}`;
+      log.log(`Becky: ${report}`);
+      notes.push(report);
+    }
 
     const photos = [];
     for (const src of srcs.slice(0, MAX_PHOTOS)) {
