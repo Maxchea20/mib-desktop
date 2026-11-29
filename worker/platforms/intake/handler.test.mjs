@@ -122,15 +122,29 @@ test("when the text gives nothing, OpenAI reads the photos (a poster) and the dr
   assert.equal(out.property_id, 77);
 });
 
-test("when nothing at all is found, the note says what Becky read, without phone numbers", async () => {
+test("when nothing useful and no photos are found, no empty draft is made, and the failure says what Becky read, without phone numbers", async () => {
   const sb = fakeSupabase();
-  await handleListingIntake(job(), {
-    supabase: sb, env: { OPENAI_API_KEY: "k" }, log: quiet,
-    deps: { capture: async () => ({ text: "Selamat Pagi call 012-345 6789 about nothing", photos: [], notes: [], where: "p" }), ask: async () => "{}" },
-  });
-  const note = sb.updates.at(-1).error;
-  assert.match(note, /OpenAI found no property details/);
-  assert.match(note, /Selamat Pagi/);
-  assert.ok(!/345 6789/.test(note));
+  await assert.rejects(
+    () => handleListingIntake(job(), {
+      supabase: sb, env: { OPENAI_API_KEY: "k" }, log: quiet,
+      deps: { capture: async () => ({ text: "Selamat Pagi call 012-345 6789 about nothing", photos: [], notes: [], where: "[dialog, 40 chars]" }), ask: async () => "{}" },
+    }),
+    (e) => /Nothing useful could be read/.test(e.message) && /Selamat Pagi/.test(e.message) && !/345 6789/.test(e.message)
+  );
+  assert.equal(sb.inserted.properties.length, 0, "no empty draft");
+  const last = sb.updates.at(-1);
+  assert.equal(last.status, "failed");
+  assert.match(last.error, /Nothing useful could be read/);
   assert.ok(fs.readdirSync(process.env.MIB_INTAKE_DEBUG_DIR).some((f) => f.startsWith("job-")));
+});
+
+test("no property details but photos found: the draft is still made, with a note", async () => {
+  const sb = fakeSupabase();
+  const photo = await sharp({ create: { width: 800, height: 600, channels: 3, background: "#789" } }).jpeg().toBuffer();
+  const out = await handleListingIntake(job(), {
+    supabase: sb, env: { OPENAI_API_KEY: "k" }, log: quiet,
+    deps: { capture: async () => ({ text: "hello", photos: [photo], notes: [], where: "x" }), ask: async () => "{}", askImages: async () => "{}" },
+  });
+  assert.equal(out.property_id, 77);
+  assert.match(sb.updates.at(-1).error, /OpenAI found no property details/);
 });
