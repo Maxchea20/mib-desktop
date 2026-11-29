@@ -203,7 +203,8 @@ async function walkPhotoViewer(page, log) {
 
 /** "+6" on the last picture of the grid means 6 more photos that are not shown. Phone numbers (+6016...) are not mistaken for it. */
 export function hiddenPhotoCount(text) {
-  const m = /(?:^|\s)\+(\d{1,2})(?!\d)/.exec(String(text ?? ""));
+  // the "+6" is a line of its own in the post's text; "+60 16 503 7588" in a sentence is a phone number
+  const m = /^[ \t]*\+(\d{1,2})[ \t]*$/m.exec(String(text ?? ""));
   return m ? Number(m[1]) : 0;
 }
 
