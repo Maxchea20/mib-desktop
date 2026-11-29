@@ -5,7 +5,7 @@ import sharp from "sharp";
 import { askOpenAI, askOpenAIWithImages } from "./ai.mjs";
 import { captureFacebookPost } from "./capture.mjs";
 import { createDraft } from "./import.mjs";
-import { isEmptyFacts, normalizeFields, redactContacts, snippet, summaryNote } from "./parse.mjs";
+import { isEmptyFacts, normalizeFields, reconcileCategory, redactContacts, snippet, summaryNote } from "./parse.mjs";
 
 /*
 |--------------------------------------------------------------------------
@@ -114,6 +114,13 @@ export async function handleListingIntake(job, { supabase, workerName = "Becky",
       notes.push(`OpenAI found no property details. The text Becky read began: "${snippet(captured.text)}". The details may be on a picture, or Becky may have read the wrong part of the page.`);
     } else {
       notes.push(...fieldNotes);
+    }
+
+    // The kind of building in the words of the post wins over a wrong guess by the AI
+    if (!isEmptyFacts(fields)) {
+      const fixed = reconcileCategory(fields, captured.text);
+      fields = fixed.fields;
+      if (fixed.note) notes.push(fixed.note);
     }
 
     saveDebugFile(job.id, { url, where: captured.where, text: captured.text, answers, notes });

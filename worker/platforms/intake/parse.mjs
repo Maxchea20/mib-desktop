@@ -39,6 +39,7 @@ RULES
 - purpose is "For Sale" or "For Rent". category is one of Residential, Commercial, Industrial, Land (houses, condos and apartments are Residential; shops and offices are Commercial; factories and warehouses are Industrial).
 - bedrooms and bathrooms are whole numbers. built_up and land_size are the size text as written with its unit (for example "1,650 sqft"). tenure is "Freehold" or "Leasehold" only if stated.
 - area is the neighbourhood or township, city is the town, state is the Malaysian state, each only if written.
+- category is decided by the kind of BUILDING (or land) being advertised. Ignore the words "land title", "title type" and hashtags when you choose it: a warehouse with "Land Title: Commercial" is still Industrial.
 - title is a short factual title you build from the facts, such as "3-bedroom double-storey terrace, Taman Canning". Do not use words like "best", "rare", "must see".
 
 Return ONLY a JSON object with exactly these keys:
@@ -189,4 +190,52 @@ export function photoSlot(index, category) {
 /** A short, contact-free snippet of the text, for the note when nothing could be understood. */
 export function snippet(text, max = 160) {
   return Array.from(redactContacts(text).replace(/\s+/g, " ")).slice(0, max).join("");
+}
+
+/*
+|--------------------------------------------------------------------------
+| CATEGORY FROM THE WORDS OF THE POST
+|--------------------------------------------------------------------------
+|
+| The AI can be misled: a post can say "Land Title: Commercial" or end with the hashtag #IpohCommercialProperty
+| while it is for a warehouse. The kind of BUILDING decides the category, not the land title or hashtags.
+| The words of the post are checked here, and when they clearly name one kind of building, that wins.
+|
+*/
+
+const IND = /\b(warehouse|warehouses|factory|factories|kilang|gudang|workshop|bengkel|industrial (building|unit|premises|factory)|semi-?d factory|detached factory|terrace factory|bungalow factory|loading bay|overhead crane|cranes?)\b/gi;
+const COM = /\b(shop ?lots?|shop ?houses?|shops?|kedai|retail|office (unit|space|building|lot|tower)|commercial (unit|building|lot|space|bungalow)|sofo|soho)\b/gi;
+const RES = /\b(terrace house|terrace|bungalow house|bungalow|semi-?d(etached)? house|condo(minium)?|apartment|townhouse|flat|double[- ]storey house|single[- ]storey house|rumah|bilik tidur|bedrooms?)\b/gi;
+const LAND_ONLY = /\b(vacant land|agricultural land|plantation|empty land|tanah|acres?)\b/gi;
+
+/** Takes out the parts that mislead: hashtags, and "land title: ..." / "title type: ..." lines. */
+function cleanForCategory(text) {
+  return String(text ?? "")
+    .replace(/#\w+/g, " ")
+    .replace(/\b(land )?title( type)?\s*[:=-]\s*\w+/gi, " ")
+    .replace(/\btenure\s*[:=-]\s*\w+/gi, " ");
+}
+
+const count = (re, t) => (t.match(re) ?? []).length;
+
+/** { category, evidence } when the words clearly name one kind of building (or land); otherwise null. */
+export function inferCategory(text) {
+  const t = cleanForCategory(text);
+  const counts = { Industrial: count(IND, t), Commercial: count(COM, t), Residential: count(RES, t) };
+  const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+  const [top, topN] = entries[0];
+  const secondN = entries[1][1];
+  if (topN >= 1 && topN >= 2 * secondN && !(topN === secondN)) return { category: top, evidence: `${topN} word(s) about a ${top.toLowerCase()} building` };
+  if (topN === 0 && count(LAND_ONLY, t) >= 1 && !/\bbuilt-?up\b/i.test(t)) return { category: "Land", evidence: "the post is about land only" };
+  return null;
+}
+
+/** Applies the words-of-the-post category over the AI's when they clearly disagree. Returns the fields and a note, if changed. */
+export function reconcileCategory(fields, text) {
+  const guess = inferCategory(text);
+  if (!guess || guess.category === fields.category) return { fields, note: null };
+  return {
+    fields: { ...fields, category: guess.category },
+    note: `Category set to ${guess.category} from the words of the post (${guess.evidence}); the AI had said ${fields.category}. Please check.`,
+  };
 }

@@ -111,3 +111,28 @@ test("the snippet has no phone numbers and is short", () => {
   assert.ok(!/345/.test(snippet("hello 012-345 6789 world")));
   assert.equal(Array.from(snippet("a".repeat(500))).length, 160);
 });
+
+test("a warehouse post is Industrial even with 'Land Title: Commercial' and a commercial hashtag", async () => {
+  const { inferCategory, reconcileCategory } = await import("./parse.mjs");
+  const post = "FOR RENT - WAREHOUSE @ BERCHAM, IPOH\nProperty Details\nLand Size: 22,655 sqft\nWarehouse Built-up: 110' x 120'\nBuilding Height: 40FT\nElectricity Supply: 3-Phase, 60 Amps\nLand Title: Commercial\nAsking Rental: RM13,000/month (Nego)\n#WarehouseForRent #IpohWarehouse #IpohCommercialProperty #WarehouseRental";
+  assert.equal(inferCategory(post).category, "Industrial");
+  const r = reconcileCategory({ category: "Commercial", price: 13000 }, post);
+  assert.equal(r.fields.category, "Industrial");
+  assert.match(r.note, /Industrial.*the AI had said Commercial/);
+});
+
+test("other kinds of property are recognised from the building", async () => {
+  const { inferCategory } = await import("./parse.mjs");
+  assert.equal(inferCategory("FOR SALE double storey terrace house, 4 bedrooms, Taman Canning").category, "Residential");
+  assert.equal(inferCategory("FOR RENT ground floor shoplot, 22x80, near the town, office upstairs").category, "Commercial");
+  assert.equal(inferCategory("FOR SALE 9 acres industrial land at Pengkalan, leasehold").category, "Land");
+  assert.equal(inferCategory("Detached factory with 2 storey office, 4 cranes, loading bay").category, "Industrial");
+});
+
+test("when the words are unclear or mixed, the AI's answer is kept", async () => {
+  const { inferCategory, reconcileCategory } = await import("./parse.mjs");
+  assert.equal(inferCategory("Nice property in Ipoh, call now"), null);
+  assert.equal(inferCategory("Shop on the ground floor and a factory behind"), null); // one of each: not clear
+  assert.deepEqual(reconcileCategory({ category: "Industrial" }, "warehouse for rent"), { fields: { category: "Industrial" }, note: null });
+  assert.deepEqual(reconcileCategory({ category: "Commercial" }, "nothing clear here").note, null);
+});
