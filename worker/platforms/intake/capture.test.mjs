@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { hiddenPhotoCount, mergePhotos, chooseCandidate, PROPERTY_WORDS } from "./capture.mjs";
+import { hiddenPhotoCount, mergePhotos, chooseCandidate, PROPERTY_WORDS, PANEL_TEXT } from "./capture.mjs";
 
 test("'+6' on the last picture of the grid is read as 6 hidden photos, a phone number is not", () => {
   assert.equal(hiddenPhotoCount("Selling price RM350k\n+6\n#OwnerWelcomeToList"), 6);
@@ -56,4 +56,25 @@ test("when no part talks about property, a post-like pop-up is the best guess, a
   const c = chooseCandidate([C("dialog", CHAT)]);
   assert.equal(c.kind, "dialog");
   assert.equal(chooseCandidate([C("main", "short")]), null);
+});
+
+const CHAT_REAL = "ChatsAllHas new contentUnreadGroupsCommunitiesMoreAllHas new contentUnreadGroupsCommunitiesChat history is missingEnter your PIN to restore chat history. Ah Seng, Mary Tan, Kumar, Siti and many more";
+
+test("the Messenger chat panel Becky once read as the post is recognised as a panel", () => {
+  assert.ok(PANEL_TEXT.test(CHAT_REAL));
+  assert.ok(PANEL_TEXT.test("Notifications\nNew\nEarlier"));
+  assert.ok(!PANEL_TEXT.test("Valrine's Post Selling price : RM350k. Peaceful environment, chats welcome"));
+});
+
+test("a long chat panel is never chosen over the real post, even when it has more text", () => {
+  const post = "Valrine Ipoh Perak Property's Post Selling price : RM350k. Peaceful environment. Comment as Ck Max";
+  const picked = chooseCandidate([C("dialog", CHAT_REAL + CHAT_REAL + CHAT_REAL), C("dialog", post, true), C("main", "Home")]);
+  assert.match(picked.text, /RM350k/);
+  // if the post is a plain article on the page, it is still found
+  const article = chooseCandidate([C("dialog", CHAT_REAL), C("article", "FOR SALE terrace house RM430,000 Taman Canning 3 bedrooms")]);
+  assert.equal(article.kind, "article");
+});
+
+test("if only a panel exists, it is returned so the failure can say what was on the page", () => {
+  assert.equal(chooseCandidate([C("dialog", CHAT_REAL)]).kind, "dialog");
 });

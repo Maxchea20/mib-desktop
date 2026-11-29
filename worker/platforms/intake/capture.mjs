@@ -75,8 +75,14 @@ export const PROPERTY_WORDS = /(\brm\s?[\d,.]+|for rent|for sale|rental|selling 
  *   part about property, 4 a post-like pop-up, 5 the pop-up with the most text, 6 the first article, 7 the main part.
  * Returns { region, label, tier, summary } or null. The summary lists every candidate, to understand a bad pick.
  */
+/** Facebook's own panels (chat, notifications, contacts). They are never the post, whatever their length. */
+export const PANEL_TEXT = /^\s*(chats?\b|notifications?\b|messenger\b|contacts\b|menu\b)|chat history is missing|enter your pin|restore chat history|active contacts|has new content|friend requests/i;
+
 export function chooseCandidate(cands) {
-  const usable = cands.filter((c) => c.text.length >= 20);
+  const all = cands.filter((c) => c.text.length >= 20);
+  // chat and notification panels are left out whenever anything else is available
+  const real = all.filter((c) => !PANEL_TEXT.test(c.text.slice(0, 400)));
+  const usable = real.length > 0 ? real : all;
   const tierOf = (c) => {
     const prop = PROPERTY_WORDS.test(c.text);
     if (c.kind === "dialog") return c.postLike && prop ? 0 : prop ? 1 : c.postLike ? 4 : 5;
