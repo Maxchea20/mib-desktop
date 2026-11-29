@@ -21,7 +21,7 @@ const LOGIN_WAIT_MS = 180_000;
 // Facebook is slow to draw a post and its photos, so Becky always lets the page load at least this long (INTAKE_LOAD_SECONDS in .env to change).
 const LOAD_MIN_MS = Math.max(15, Number(process.env.INTAKE_LOAD_SECONDS) || 60) * 1000;
 const SETTLE_MS = 8_000;
-const MAX_PHOTOS = 12;
+const MAX_PHOTOS = 20;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const ARTICLE = '[role="article"]';
@@ -138,16 +138,27 @@ async function describePage(page) {
   }
 }
 
+/** The biggest photo on the screen right now (the one the viewer is showing). */
+async function currentBigPhoto(page) {
+  const imgs = await page
+    .locator("img")
+    .evaluateAll((list) => list.map((i) => ({ src: i.currentSrc || i.src, w: i.naturalWidth, h: i.naturalHeight })))
+    .catch(() => []);
+  return imgs.filter((p) => isPostPhoto(p.src, p.w, p.h)).sort((a, b) => b.w * b.h - a.w * a.h)[0] ?? null;
+}
+
 /**
- * For a post with several photos: go straight to the first photo's own page (clicking can be blocked by
- * overlays), then step through with the right-arrow key, taking the biggest picture on screen each time,
- * until a photo repeats.
+ * Opens the post's first photo in Facebook's viewer and steps through ALL of its photos with the right-arrow key.
+ * It goes straight to the first photo's own page (clicking can be blocked by overlays), waits for each next photo
+ * to really appear (they load slowly), and stops when the photos come back round to the first one, when no new
+ * photo appears, or if the viewer ever leaves the post's photo set. Returns the photo addresses in order.
  */
-async function walkPhotoViewer(page, seen, out, log) {
+async function walkPhotoViewer(page, log) {
+  const out = [];
   const href = await firstPhotoHref(page);
   if (!href) {
     log.log("Becky: no photo link found to open the viewer.");
-    return;
+    return out;
   }
   try {
     const first = new URL(href, page.url());
@@ -156,29 +167,59 @@ async function walkPhotoViewer(page, seen, out, log) {
     const photoSet = first.searchParams.get("set");
     await page.goto(first.toString(), { waitUntil: "domcontentloaded" });
     await sleep(6000);
-    for (let step = 0; step < MAX_PHOTOS && out.length < MAX_PHOTOS; step++) {
+    const seen = new Set();
+    let previous = null;
+    for (let step = 0; step < MAX_PHOTOS; step++) {
       const nowSet = new URL(page.url()).searchParams.get("set");
       if (photoSet && nowSet && nowSet !== photoSet) {
         log.log("Becky: the photo viewer left the post's photo set, so she stopped.");
         break;
       }
-      const imgs = await page
-        .locator("img")
-        .evaluateAll((list) => list.map((i) => ({ src: i.currentSrc || i.src, w: i.naturalWidth, h: i.naturalHeight })))
-        .catch(() => []);
-      const big = imgs.filter((p) => isPostPhoto(p.src, p.w, p.h)).sort((a, b) => b.w * b.h - a.w * a.h)[0];
-      if (!big) break;
+      // wait until a photo different from the last one is on screen (the next photo can take several seconds)
+      let big = null;
+      const deadline = Date.now() + (step === 0 ? 15_000 : 10_000);
+      while (Date.now() < deadline) {
+        const now = await currentBigPhoto(page);
+        if (now && photoKey(now.src) !== previous) {
+          big = now;
+          break;
+        }
+        await sleep(700);
+      }
+      if (!big) break; // no new photo appeared: that was the last one
       const key = photoKey(big.src);
-      if (seen.has(key)) break; // back at one we already have: finished
+      if (seen.has(key)) break; // back at the first photo: that was all of them
       seen.add(key);
       out.push(big.src);
+      previous = key;
       await page.keyboard.press("ArrowRight");
-      await sleep(2000);
     }
     log.log(`Becky: the photo viewer gave ${out.length} photo(s).`);
   } catch (e) {
     log.log("Becky: the photo viewer stopped:", e instanceof Error ? e.message.split("\n")[0] : e);
   }
+  return out;
+}
+
+/** "+6" on the last picture of the grid means 6 more photos that are not shown. Phone numbers (+6016...) are not mistaken for it. */
+export function hiddenPhotoCount(text) {
+  // the "+6" is a line of its own in the post's text; "+60 16 503 7588" in a sentence is a phone number
+  const m = /^[ \t]*\+(\d{1,2})[ \t]*$/m.exec(String(text ?? ""));
+  return m ? Number(m[1]) : 0;
+}
+
+/** Viewer photos first (full size, in order), then any grid photo the viewer did not give, each photo once. */
+export function mergePhotos(viewer, grid, max = MAX_PHOTOS) {
+  const seen = new Set();
+  const out = [];
+  for (const src of [...viewer, ...grid]) {
+    const key = photoKey(src);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(src);
+    if (out.length >= max) break;
+  }
+  return out;
 }
 
 /**
@@ -252,17 +293,21 @@ export async function captureFacebookPost(url, { profileDir, log = console }) {
       notes.push(`The post text could not be read. ${where}${shot ? ` Screenshot: ${shot}` : ""}`);
     }
 
-    const seen = new Set();
-    const srcs = [];
+    // The photos shown in the post's grid (small), and ALL the photos from the viewer (full size, in order).
+    const gridSeen = new Set();
+    const grid = [];
     for (const p of await visiblePhotos(page)) {
       const key = photoKey(p.src);
-      if (!seen.has(key)) {
-        seen.add(key);
-        srcs.push(p.src);
+      if (!gridSeen.has(key)) {
+        gridSeen.add(key);
+        grid.push(p.src);
       }
     }
-    log.log(`Becky found ${srcs.length} photo(s) in the post itself.`);
-    if (srcs.length < 2) await walkPhotoViewer(page, seen, srcs, log);
+    const viewer = await walkPhotoViewer(page, log);
+    const srcs = mergePhotos(viewer, grid);
+    const expected = grid.length + hiddenPhotoCount(text);
+    log.log(`Becky: the post grid shows ${grid.length} photo(s), the viewer gave ${viewer.length}, ${srcs.length} to download${expected > grid.length ? ` (the post has about ${expected})` : ""}.`);
+    if (expected > srcs.length) notes.push(`The post has about ${expected} photos, but only ${srcs.length} could be found.`);
 
     const photos = [];
     for (const src of srcs.slice(0, MAX_PHOTOS)) {
@@ -282,4 +327,4 @@ export async function captureFacebookPost(url, { profileDir, log = console }) {
 }
 
 // For tests of the page-reading steps only.
-export const _internals = { readPostText, visiblePhotos, postDialog, describePage, firstPhotoHref };
+export const _internals = { readPostText, visiblePhotos, postDialog, describePage, firstPhotoHref, walkPhotoViewer };
