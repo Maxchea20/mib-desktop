@@ -1,4 +1,6 @@
 import { chromium } from "playwright";
+import { launchPersistentContextSafe } from "../../profileLaunch.mjs";
+import { browserChannelOption } from "../../browserChannel.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -334,8 +336,9 @@ async function saveDebug(page, log) {
  */
 export async function captureFacebookPost(url, { profileDir, log = console }) {
   fs.mkdirSync(profileDir, { recursive: true });
-  const context = await chromium.launchPersistentContext(profileDir, {
-    headless: false,
+  const context = await launchPersistentContextSafe(profileDir, {
+    ...browserChannelOption(),
+        headless: false,
     viewport: { width: 1280, height: 900 },
     locale: "en-US",
     args: ["--disable-blink-features=AutomationControlled"],
