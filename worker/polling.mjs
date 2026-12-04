@@ -26,3 +26,33 @@ export function pollDelayMs(now, lastActivityAt) {
   const quiet = now - lastActivityAt;
   return quiet < FAST_WINDOW_MS ? FAST_POLL_MS : IDLE_POLL_MS;
 }
+
+/*
+|--------------------------------------------------------------------------
+| CLOSE THE POSTING BROWSERS WHEN THE QUEUE IS QUIET (pure, unit-tested)
+|--------------------------------------------------------------------------
+|
+| Woody keeps one Chrome open per site (Facebook, iProperty, Google) so a batch
+| of jobs does not reopen it every time. Once no job has run for a while, close
+| them: it frees memory, and a closed Chrome never keeps the profile locked.
+| The next job simply opens it again (the logins are kept in the profile).
+|
+*/
+
+/** Default: close after 90 seconds with no job. MIB_BROWSER_IDLE_CLOSE_SECONDS=0 turns it off. */
+export const DEFAULT_IDLE_CLOSE_MS = 90_000;
+
+export function idleCloseMs(env = process.env) {
+  const raw = env.MIB_BROWSER_IDLE_CLOSE_SECONDS;
+  if (raw === undefined || String(raw).trim() === "") return DEFAULT_IDLE_CLOSE_MS;
+  const seconds = Number(raw);
+  if (!Number.isFinite(seconds) || seconds < 0) return DEFAULT_IDLE_CLOSE_MS;
+  return seconds * 1000;
+}
+
+/** True when it is time to close the browsers: idle long enough, and not already closed for this quiet spell. */
+export function shouldCloseBrowsers({ busy, now, lastActivityAt, closedForActivityAt, idleMs }) {
+  if (busy || !(idleMs > 0) || !Number.isFinite(lastActivityAt)) return false;
+  if (closedForActivityAt === lastActivityAt) return false;
+  return now - lastActivityAt >= idleMs;
+}

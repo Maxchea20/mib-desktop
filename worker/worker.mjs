@@ -1,4 +1,7 @@
-import { pollDelayMs } from "./polling.mjs";
+import { pollDelayMs, shouldCloseBrowsers, idleCloseMs } from "./polling.mjs";
+import { closeFacebookBrowser } from "./platforms/facebook/browser.mjs";
+import { closeIpropertyBrowser } from "./platforms/iproperty/browser.mjs";
+import { closeGoogleBrowser } from "./platforms/google/browser.mjs";
 import "dotenv/config";
 import "./nameSetup.mjs";
 import { canRun, pickWorkerRow, workerNamesFrom, INTAKE_WORKER } from "./identity.mjs";
@@ -162,6 +165,25 @@ let pollTimer = null;
 
 // When the worker last started or finished a job. Polling is fast near this time, slower when quiet.
 let lastActivityAt = Date.now();
+
+// Woody's browsers are closed once the queue has been quiet for a while (see polling.mjs).
+let browsersClosedForActivityAt = null;
+
+async function closePostingBrowsersWhenQuiet() {
+  if (WORKER_NAME === INTAKE_WORKER) return; // Becky closes her own browser after every link
+  if (!shouldCloseBrowsers({
+    busy: currentJobId !== null,
+    now: Date.now(),
+    lastActivityAt,
+    closedForActivityAt: browsersClosedForActivityAt,
+    idleMs: idleCloseMs(),
+  })) return;
+  browsersClosedForActivityAt = lastActivityAt;
+  console.log(`[${WORKER_NAME}] Queue is quiet: closing the posting browsers`);
+  await closeFacebookBrowser();
+  await closeIpropertyBrowser();
+  await closeGoogleBrowser();
+}
 
 function stopTimers() {
   if (heartbeatTimer) {
@@ -823,6 +845,7 @@ async function startWorker() {
       pollTimer = setTimeout(async () => {
         try {
           await checkForJobs();
+          await closePostingBrowsersWhenQuiet();
         } catch (pollError) {
           console.error("Job polling error:", pollError instanceof Error ? pollError.message : pollError);
         } finally {
