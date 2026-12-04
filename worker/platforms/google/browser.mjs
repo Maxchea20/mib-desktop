@@ -1,4 +1,5 @@
 import { chromium } from "playwright";
+import { launchPersistentContextSafe } from "../../profileLaunch.mjs";
 import { browserChannelOption } from "../../browserChannel.mjs";
 import path from "node:path";
 import os from "node:os";
@@ -46,7 +47,7 @@ export async function getGoogleBrowserPage() {
   console.log("=================================");
   console.log("Profile:", GOOGLE_PROFILE_DIR);
 
-  browserContext = await chromium.launchPersistentContext(
+  browserContext = await launchPersistentContextSafe(
     GOOGLE_PROFILE_DIR,
     {
       ...browserChannelOption(),

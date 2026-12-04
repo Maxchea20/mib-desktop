@@ -1,4 +1,5 @@
 import { chromium } from "playwright";
+import { launchPersistentContextSafe } from "../../profileLaunch.mjs";
 import { browserChannelOption } from "../../browserChannel.mjs";
 import path from "node:path";
 import os from "node:os";
@@ -62,7 +63,7 @@ export async function getFacebookBrowserPage() {
   );
 
   browserContext =
-    await chromium.launchPersistentContext(
+    await launchPersistentContextSafe(
       FACEBOOK_PROFILE_DIR,
       {
         ...browserChannelOption(),
