@@ -38,6 +38,8 @@ import {
   handlePreview,
 } from "./preview.mjs";
 
+import { runStep } from "./steps.mjs";
+
 /*
 |--------------------------------------------------------------------------
 | iPROPERTY PRO
@@ -326,45 +328,18 @@ export async function handleIpropertyCreateListing(
   |--------------------------------------------------------------------------
   */
 
-  await handleListingType(
-  page,
-  job.listing
-);
+  const step = (name, fn) => runStep(page, job.id, name, fn);
 
-await handleLocation(
-  page,
-  job.listing
-);
+await step("Listing type", () => handleListingType(page, job.listing));
+await step("Location", () => handleLocation(page, job.listing));
+await step("Unit details", () => handleUnitDetails(page, job.listing));
+await step("Price", () => handlePrice(page, job.listing));
+await step("Description", () => handleDescription(page, job.listing));
+await step("Gallery", () => handleGallery(page, job.listing));
+await step("Platform posting", () => handlePlatformPosting(page));
+await step("Preview and post", () => handlePreview(page));
 
-await handleUnitDetails(
-  page,
-  job.listing
-);
-
-await handlePrice(
-  page,
-  job.listing
-);
-
-await handleDescription(
-  page,
-  job.listing
-);
-
-await handleGallery(
-  page,
-  job.listing
-);
-
-await handlePlatformPosting(
-  page
-);
-
-await handlePreview(
-  page
-);
-
-  /*
+/*
 |--------------------------------------------------------------------------
 | FINAL RESULT
 |--------------------------------------------------------------------------
