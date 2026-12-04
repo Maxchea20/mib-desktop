@@ -124,7 +124,8 @@ async function dismissAutoTaggingModal(
 */
 
 async function getListingPhotos(
-  listing
+  listing,
+  accessToken = ACCESS_TOKEN
 ) {
   if (!listing) {
     throw new Error(
@@ -144,9 +145,9 @@ async function getListingPhotos(
     );
   }
 
-  if (!ACCESS_TOKEN) {
+  if (!accessToken) {
     throw new Error(
-      "Missing MIB_WORKER_ACCESS_TOKEN."
+      "The worker has no login token for Supabase."
     );
   }
 
@@ -179,7 +180,7 @@ async function getListingPhotos(
             SUPABASE_ANON_KEY,
 
           Authorization:
-            `Bearer ${ACCESS_TOKEN}`,
+            `Bearer ${accessToken}`,
         },
 
         body: JSON.stringify({
@@ -634,7 +635,8 @@ async function uploadPhotos(
 
   const photos =
     await getListingPhotos(
-      listing
+      listing,
+      accessToken
     );
 
   console.log("");
@@ -818,9 +820,14 @@ export function isGalleryImage(
 |--------------------------------------------------------------------------
 */
 
+/*
+| accessToken is the worker's CURRENT login token. The one in the environment is only the token from when the
+| worker started and runs out after about an hour ("exp claim timestamp check failed").
+*/
 export async function handleGallery(
   page,
-  listing
+  listing,
+  accessToken = ACCESS_TOKEN
 ) {
   console.log("");
 

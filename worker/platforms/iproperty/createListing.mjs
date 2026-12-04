@@ -227,7 +227,8 @@ async function openCreateListing(page) {
 */
 
 export async function handleIpropertyCreateListing(
-  job
+  job,
+  accessToken
 ) {
   console.log("");
 
@@ -335,7 +336,7 @@ await step("Location", () => handleLocation(page, job.listing));
 await step("Unit details", () => handleUnitDetails(page, job.listing));
 await step("Price", () => handlePrice(page, job.listing));
 await step("Description", () => handleDescription(page, job.listing));
-await step("Gallery", () => handleGallery(page, job.listing));
+await step("Gallery", () => handleGallery(page, job.listing, accessToken));
 await step("Platform posting", () => handlePlatformPosting(page));
 await step("Preview and post", () => handlePreview(page));
 
