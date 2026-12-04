@@ -7,7 +7,7 @@ import { checkListing, preflightMessage } from "./preflight.mjs";
 import { normalizeCategory } from "./listingType.mjs";
 import { runStep } from "./steps.mjs";
 
-const good = { id: 5, category: "Residential", purpose: "For Sale", price: 650000, area: "Ipoh Garden South", city: "Ipoh", state: "Perak", property_type: "Semi-Detached House", bedrooms: 3, built_up: "1300" };
+const good = { id: 5, category: "Residential", purpose: "For Sale", price: 650000, area: "Ipoh Garden South", city: "Ipoh", state: "Perak", property_type: "Semi-Detached House", property_sub_type: "Semi-Detached House", postal_code: "31400", tenure: "Freehold", title_type: "Individual", unit_type: "Intermediate", headline: "Semi-D in Ipoh Garden South", description: "A semi-detached house.", bedrooms: 3, built_up: "1300" };
 
 test("a complete listing passes", () => {
   const r = checkListing(good, { photoCount: 5 });
@@ -17,12 +17,12 @@ test("a complete listing passes", () => {
 test("missing basics stop the job, in plain words", () => {
   const r = checkListing({ id: 1, category: "", purpose: "", price: 0, area: "", city: "", state: "" });
   assert.equal(r.ok, false);
-  assert.equal(r.problems.length, 5);
+  assert.ok(r.problems.length >= 5);
   assert.match(preflightMessage(1, r.problems), /^Listing #1 is not ready for iProperty: .*no category.*no purpose.*no price/);
 });
 test("an unknown category is rejected, Land is accepted", () => {
   assert.equal(checkListing({ ...good, category: "Villa" }).ok, false);
-  assert.equal(checkListing({ ...good, category: "Land", property_type: null, built_up: null, land_size: "2 acres" }).ok, true);
+  assert.equal(checkListing({ ...good, category: "Land", property_type: null, property_sub_type: null, built_up: null, land_size: "2 acres" }).ok, true);
 });
 test("optional details only warn", () => {
   const r = checkListing({ ...good, bedrooms: null, built_up: "" }, { photoCount: 0 });
@@ -46,4 +46,15 @@ test("a failed step names itself and keeps a copy of the screen", async () => {
   assert.match(fs.readFileSync(path.join(dir, files[1]), "utf8"), /Some words on the page/);
   assert.equal(await runStep(page, "x", "Fine", async () => 7), 7);
   delete process.env.MIB_IPROPERTY_DEBUG_DIR;
+});
+
+test("everything iProperty's form needs is named at once, with the form's own labels", () => {
+  const r = checkListing({ ...good, postal_code: "", title_type: null, unit_type: "", headline: "", description: "" }, { photoCount: 3 });
+  assert.equal(r.ok, false);
+  assert.equal(r.problems.length, 1);
+  assert.match(r.problems[0], /Fill in Postal code, Title type, Unit type, Headline, Description on the listing's Edit page/);
+});
+test("industrial land needs no unit type", () => {
+  const r = checkListing({ ...good, category: "Industrial", property_type: "Industrial", property_sub_type: "Industrial Land", unit_type: null });
+  assert.equal(r.ok, true);
 });

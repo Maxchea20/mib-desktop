@@ -32,8 +32,28 @@ export function checkListing(listing, { photoCount = null } = {}) {
   if (!text(listing.area) && !text(listing.city)) problems.push("The listing has no area or town. iProperty needs a location.");
   if (!text(listing.state)) problems.push("The listing has no state.");
 
+  // What iProperty's own form makes the worker type or pick (location.mjs and description.mjs stop on each of these).
+  const missing = [];
+  const need = (label, value) => {
+    if (!text(value)) missing.push(label);
+  };
+  if (category && category !== "land") {
+    need("Property type", listing.property_type);
+    need("Property sub type", listing.property_sub_type);
+    need("Postal code", listing.postal_code);
+    need("Tenure", listing.tenure);
+    need("Title type", listing.title_type);
+    const industrialLand = text(listing.property_type).toLowerCase() === "industrial" && text(listing.property_sub_type).toLowerCase() === "industrial land";
+    if (!industrialLand) need("Unit type", listing.unit_type);
+  }
+  if (category) {
+    need("City", listing.city);
+    need("Headline", listing.headline);
+    need("Description", listing.description);
+  }
+  if (missing.length) problems.push(`Fill in ${missing.join(", ")} on the listing's Edit page first (the AI buttons can write the headline and description).`);
+
   if (category === "residential") {
-    if (!text(listing.property_type) && !text(listing.residential_type)) warnings.push("No property type is set (Bungalow, Terrace...).");
     if (listing.bedrooms === null || listing.bedrooms === undefined) warnings.push("No bedroom count is set.");
   }
   if (category === "industrial" && !text(listing.property_sub_type) && !text(listing.industrial_property_type)) warnings.push("No industrial type is set (Factory, Warehouse...).");
