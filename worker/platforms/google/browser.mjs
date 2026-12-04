@@ -1,4 +1,5 @@
 import { chromium } from "playwright";
+import { browserChannelOption } from "../../browserChannel.mjs";
 import path from "node:path";
 import os from "node:os";
 import fs from "node:fs";
@@ -48,7 +49,8 @@ export async function getGoogleBrowserPage() {
   browserContext = await chromium.launchPersistentContext(
     GOOGLE_PROFILE_DIR,
     {
-      headless: false,
+      ...browserChannelOption(),
+        headless: false,
       viewport: { width: 1440, height: 900 },
       locale: "en-US",
       args: ["--disable-blink-features=AutomationControlled"],

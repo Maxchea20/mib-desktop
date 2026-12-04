@@ -1,4 +1,5 @@
 import { chromium } from "playwright";
+import { browserChannelOption } from "../../browserChannel.mjs";
 import path from "node:path";
 import os from "node:os";
 import fs from "node:fs";
@@ -138,6 +139,7 @@ export async function getIpropertyBrowserPage() {
     await chromium.launchPersistentContext(
       IPROPERTY_PROFILE_DIR,
       {
+        ...browserChannelOption(),
         headless:
           false,
 
