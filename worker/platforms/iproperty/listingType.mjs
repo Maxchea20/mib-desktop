@@ -78,6 +78,7 @@ function normalizePurpose(purpose) {
 | Residential
 | Commercial
 | Industrial
+| Land
 |
 | iProperty Listing Type screen:
 |
@@ -89,7 +90,7 @@ function normalizePurpose(purpose) {
 |--------------------------------------------------------------------------
 */
 
-function normalizeCategory(category) {
+export function normalizeCategory(category) {
   const value = String(category)
     .trim()
     .toLowerCase();
@@ -98,15 +99,17 @@ function normalizeCategory(category) {
     return "Residential";
   }
 
+  // iProperty files factories and land (including agriculture land) under Commercial.
   if (
     value === "commercial" ||
-    value === "industrial"
+    value === "industrial" ||
+    value === "land"
   ) {
     return "Commercial";
   }
 
   throw new Error(
-    `Unsupported listing category: "${category}". Expected Residential, Commercial, or Industrial.`
+    `Unsupported listing category: "${category}". Expected Residential, Commercial, Industrial, or Land.`
   );
 }
 

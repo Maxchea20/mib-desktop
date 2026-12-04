@@ -16,6 +16,7 @@ import {
 import {
   handleIpropertyCreateListing,
 } from "./platforms/iproperty/createListing.mjs";
+import { checkListing, preflightMessage } from "./platforms/iproperty/preflight.mjs";
 
 import {
   handleGoogleBusinessPost,
@@ -464,6 +465,15 @@ async function executeJob(
         `MIB listing #${listingId} was not found.`
       );
     }
+
+    // Stop at once, in plain words, when the listing's own data cannot work on iProperty.
+    const { count: photoCount } = await supabase
+      .from("property_photos")
+      .select("id", { count: "exact", head: true })
+      .eq("property_id", listingId);
+    const check = checkListing(listing, { photoCount: typeof photoCount === "number" ? photoCount : null });
+    check.warnings.forEach((w) => console.log("⚠️ iProperty check:", w));
+    if (!check.ok) throw new Error(preflightMessage(listingId, check.problems));
 
     job.listing =
       listing;
