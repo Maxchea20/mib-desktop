@@ -623,7 +623,8 @@ async function downloadPhoto(
 
 async function uploadPhotos(
   page,
-  listing
+  listing,
+  accessToken
 ) {
   console.log("");
 
@@ -922,7 +923,8 @@ export async function handleGallery(
   const uploadedCount =
     await uploadPhotos(
       page,
-      listing
+      listing,
+      accessToken
     );
 
   /*
