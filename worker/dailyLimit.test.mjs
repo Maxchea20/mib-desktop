@@ -5,7 +5,7 @@ import {
 } from "./dailyLimit.mjs";
 import { verifyFacebookGroupPost } from "./platforms/facebook/verification.mjs";
 
-test("the limit is 300 unless MIB_DAILY_POST_LIMIT says otherwise (0 = off)", () => {
+test("the limit is 250 unless MIB_DAILY_POST_LIMIT says otherwise (0 = off)", () => {
   assert.equal(DEFAULT_DAILY_POST_LIMIT, 250);
   assert.equal(dailyPostLimit({}), 250);
   assert.equal(dailyPostLimit({ MIB_DAILY_POST_LIMIT: "150" }), 150);
