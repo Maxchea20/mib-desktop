@@ -24,6 +24,8 @@ import { FACEBOOK_LIMIT_ERROR } from "../../dailyLimit.mjs";
 import {
   verifyFacebookGroupPost,
 } from "./verification.mjs";
+
+import { findNewPostLink } from "./postLink.mjs";
 /*
 |--------------------------------------------------------------------------
 | CONFIGURATION
@@ -1421,6 +1423,13 @@ export async function handleFacebookGroupPost(
       );
     }
 
+    // The post's own link (so MIB can delete it after two weeks). Optional: never fails the post.
+    let postUrl = null;
+    if (verification.status === "posted" || verification.status === "review") {
+      postUrl = await findNewPostLink(page, message, groupUrl).catch(() => null);
+      console.log(postUrl ? `Post link: ${postUrl}` : "Post link not found (the post is still recorded without one).");
+    }
+
     if (
       verification.status ===
       "posted"
@@ -1439,6 +1448,9 @@ export async function handleFacebookGroupPost(
 
         group_url:
           groupUrl,
+
+        post_url:
+          postUrl,
 
         photoCount:
           imageUrls.length,
@@ -1461,6 +1473,9 @@ export async function handleFacebookGroupPost(
 
       group_url:
         groupUrl,
+
+      post_url:
+        postUrl,
 
       photoCount:
         imageUrls.length,
