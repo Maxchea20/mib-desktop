@@ -5,15 +5,15 @@
 |
 | Facebook restricts accounts that post too much ("We limit how often you can post...").
 | So the worker counts today's finished Facebook group posts and, once a day's posts reach
-| the limit (300 by default), says so clearly. It only WARNS: the post still goes ahead.
+| the limit (250 by default), says so clearly. It only WARNS: the post still goes ahead.
 |
-|   MIB_DAILY_POST_LIMIT=300   the number (0 turns the stop off)
+|   MIB_DAILY_POST_LIMIT=250   the number (0 turns the stop off)
 |
 | "Today" is the Malaysian day (UTC+8), so it resets at midnight in Ipoh.
 |
 */
 
-export const DEFAULT_DAILY_POST_LIMIT = 300;
+export const DEFAULT_DAILY_POST_LIMIT = 250;
 export const MALAYSIA_OFFSET_MINUTES = 8 * 60;
 
 export function dailyPostLimit(env = process.env) {

@@ -6,22 +6,22 @@ import {
 import { verifyFacebookGroupPost } from "./platforms/facebook/verification.mjs";
 
 test("the limit is 300 unless MIB_DAILY_POST_LIMIT says otherwise (0 = off)", () => {
-  assert.equal(DEFAULT_DAILY_POST_LIMIT, 300);
-  assert.equal(dailyPostLimit({}), 300);
+  assert.equal(DEFAULT_DAILY_POST_LIMIT, 250);
+  assert.equal(dailyPostLimit({}), 250);
   assert.equal(dailyPostLimit({ MIB_DAILY_POST_LIMIT: "150" }), 150);
   assert.equal(dailyPostLimit({ MIB_DAILY_POST_LIMIT: "0" }), 0);
-  assert.equal(dailyPostLimit({ MIB_DAILY_POST_LIMIT: "lots" }), 300);
-  assert.equal(dailyPostLimit({ MIB_DAILY_POST_LIMIT: "-5" }), 300);
+  assert.equal(dailyPostLimit({ MIB_DAILY_POST_LIMIT: "lots" }), 250);
+  assert.equal(dailyPostLimit({ MIB_DAILY_POST_LIMIT: "-5" }), 250);
 });
 
 test("posting stops once today's posts reach the limit", () => {
   assert.equal(LIMIT_HIT_MESSAGE, "Facebook Limit Hit, Try Tomorrow.");
-  assert.equal(limitReached(0, 300), false);
-  assert.equal(limitReached(299, 300), false);   // post number 300 is still allowed
-  assert.equal(limitReached(300, 300), true);    // number 301 is not
-  assert.equal(limitReached(342, 300), true);
+  assert.equal(limitReached(0, 250), false);
+  assert.equal(limitReached(249, 250), false);   // post number 250 is still allowed
+  assert.equal(limitReached(250, 250), true);    // number 251 is not
+  assert.equal(limitReached(342, 250), true);
   assert.equal(limitReached(500, 0), false);     // switched off
-  assert.equal(limitReached(NaN, 300), false);
+  assert.equal(limitReached(NaN, 250), false);
 });
 
 test("'today' is the Malaysian day: it starts at 16:00 UTC the evening before", () => {

@@ -9,8 +9,8 @@ const BECKY_NAME = "Becky";
 // Online means the worker said so AND its heartbeat is recent (it beats every 30 seconds).
 const OFFLINE_AFTER_MS = 90_000;
 
-// Daily Facebook posting limit (same default as the worker: MIB_DAILY_POST_LIMIT, 300). "Today" is the Malaysian day (UTC+8).
-const DAILY_POST_LIMIT = 300;
+// Daily Facebook posting limit (same default as the worker: MIB_DAILY_POST_LIMIT, 250). "Today" is the Malaysian day (UTC+8).
+const DAILY_POST_LIMIT = 250;
 const LIMIT_HIT_MESSAGE = "Facebook Limit Hit, Try Tomorrow.";
 
 function startOfMalaysianDayIso(now = new Date()) {
