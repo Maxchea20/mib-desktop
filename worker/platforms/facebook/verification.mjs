@@ -1,3 +1,5 @@
+import { isFacebookLimitText } from "../../dailyLimit.mjs";
+
 const VERIFICATION_WAIT_MS = 20000;
 const POLL_INTERVAL_MS = 1000;
 
@@ -27,6 +29,25 @@ export async function verifyFacebookGroupPost(
 
     const lower =
       bodyText.toLowerCase();
+
+    // -----------------------------------------
+    // 0. Facebook refused because of its posting limit.
+    //    Checked FIRST: the Create post box is still open, so the post's own text
+    //    is still on screen and would otherwise be mistaken for a published post.
+    // -----------------------------------------
+
+    if (isFacebookLimitText(bodyText)) {
+      console.log(
+        "❌ Facebook says the account has hit its posting limit."
+      );
+
+      return {
+        status: "limited",
+        verified: false,
+        method:
+          "facebook_limit",
+      };
+    }
 
     if (
       lower.includes(
