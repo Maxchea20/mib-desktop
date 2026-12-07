@@ -753,14 +753,9 @@ async function checkForJobs() {
     return;
   }
 
-  // Daily limit reached: the post goes back in the queue untouched and waits for tomorrow.
+  // Daily limit reached: this post is cancelled with the limit message. Other kinds of job carry on as normal.
   if (job.job_type === "facebook_group_post" && (await facebookLimitReached())) {
-    await supabase
-      .from("desktop_jobs")
-      .update({ status: "queued", error: LIMIT_HIT_MESSAGE })
-      .eq("id", job.id);
-
-    skipClaimsUntil = Date.now() + 10 * 60_000;
+    await failJob(job.id, LIMIT_HIT_MESSAGE);
     return;
   }
 
