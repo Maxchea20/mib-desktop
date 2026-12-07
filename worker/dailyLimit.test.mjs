@@ -1,28 +1,27 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  dailyPostLimit, startOfDayIso, dailyLimitWarning, isFacebookLimitText, DEFAULT_DAILY_POST_LIMIT, FACEBOOK_LIMIT_ERROR,
+  dailyPostLimit, startOfDayIso, limitReached, LIMIT_HIT_MESSAGE, isFacebookLimitText, DEFAULT_DAILY_POST_LIMIT, FACEBOOK_LIMIT_ERROR,
 } from "./dailyLimit.mjs";
 import { verifyFacebookGroupPost } from "./platforms/facebook/verification.mjs";
 
-test("the limit is 300 unless MIB_DAILY_POST_LIMIT says otherwise (0 = off)", () => {
-  assert.equal(DEFAULT_DAILY_POST_LIMIT, 300);
-  assert.equal(dailyPostLimit({}), 300);
+test("the limit is 250 unless MIB_DAILY_POST_LIMIT says otherwise (0 = off)", () => {
+  assert.equal(DEFAULT_DAILY_POST_LIMIT, 250);
+  assert.equal(dailyPostLimit({}), 250);
   assert.equal(dailyPostLimit({ MIB_DAILY_POST_LIMIT: "150" }), 150);
   assert.equal(dailyPostLimit({ MIB_DAILY_POST_LIMIT: "0" }), 0);
-  assert.equal(dailyPostLimit({ MIB_DAILY_POST_LIMIT: "lots" }), 300);
-  assert.equal(dailyPostLimit({ MIB_DAILY_POST_LIMIT: "-5" }), 300);
+  assert.equal(dailyPostLimit({ MIB_DAILY_POST_LIMIT: "lots" }), 250);
+  assert.equal(dailyPostLimit({ MIB_DAILY_POST_LIMIT: "-5" }), 250);
 });
 
-test("no warning below the limit; the warning starts once the limit is reached", () => {
-  assert.equal(dailyLimitWarning(0, 300), null);
-  assert.equal(dailyLimitWarning(299, 300), null);       // the next post is number 300: still within the limit
-  const w = dailyLimitWarning(300, 300);                  // the next post would be number 301: over
-  assert.match(w, /300 Facebook group posts have already been made today \(limit 300\)/);
-  assert.match(w, /number 301/);
-  assert.match(dailyLimitWarning(342, 300), /number 343/);
-  assert.equal(dailyLimitWarning(500, 0), null);          // switched off
-  assert.equal(dailyLimitWarning(NaN, 300), null);
+test("posting stops once today's posts reach the limit", () => {
+  assert.equal(LIMIT_HIT_MESSAGE, "Facebook Limit Hit, Try Tomorrow.");
+  assert.equal(limitReached(0, 250), false);
+  assert.equal(limitReached(249, 250), false);   // post number 250 is still allowed
+  assert.equal(limitReached(250, 250), true);    // number 251 is not
+  assert.equal(limitReached(342, 250), true);
+  assert.equal(limitReached(500, 0), false);     // switched off
+  assert.equal(limitReached(NaN, 250), false);
 });
 
 test("'today' is the Malaysian day: it starts at 16:00 UTC the evening before", () => {

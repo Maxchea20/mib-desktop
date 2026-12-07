@@ -9,6 +9,16 @@ const BECKY_NAME = "Becky";
 // Online means the worker said so AND its heartbeat is recent (it beats every 30 seconds).
 const OFFLINE_AFTER_MS = 90_000;
 
+// Daily Facebook posting limit (same default as the worker: MIB_DAILY_POST_LIMIT, 250). "Today" is the Malaysian day (UTC+8).
+const DAILY_POST_LIMIT = 250;
+const LIMIT_HIT_MESSAGE = "Facebook Limit Hit, Try Tomorrow.";
+
+function startOfMalaysianDayIso(now = new Date()) {
+  const shift = 8 * 3_600_000;
+  const day = 86_400_000;
+  return new Date(Math.floor((now.getTime() + shift) / day) * day - shift).toISOString();
+}
+
 type PanelStats = {
   received: number;
   completed: number;
@@ -50,6 +60,9 @@ function App() {
     useState(0);
 
   const [jobsFailed, setJobsFailed] =
+    useState(0);
+
+  const [postsToday, setPostsToday] =
     useState(0);
 
   const [becky, setBecky] =
@@ -306,6 +319,7 @@ function App() {
         completedResult,
         failedResult,
         currentResult,
+        postsTodayResult,
       ] = await Promise.all([
         supabase
           .from("desktop_jobs")
@@ -368,7 +382,19 @@ function App() {
             }
           )
           .limit(1),
+
+        // Facebook group posts finished today by any computer.
+        supabase
+          .from("desktop_jobs")
+          .select("id", { count: "exact", head: true })
+          .eq("job_type", "facebook_group_post")
+          .eq("status", "completed")
+          .gte("completed_at", startOfMalaysianDayIso()),
       ]);
+
+      if (postsTodayResult.error === null) {
+        setPostsToday(postsTodayResult.count ?? 0);
+      }
 
       if (receivedResult.error) {
         throw receivedResult.error;
@@ -895,6 +921,40 @@ function App() {
               {jobsCompleted}
             </span>
           </div>
+
+          <div
+            style={{
+              marginTop: "10px",
+              fontSize: "13px",
+              color: "#94a3b8",
+            }}
+          >
+            Facebook posts today:{" "}
+            <span
+              style={{
+                color: postsToday >= DAILY_POST_LIMIT ? "#f87171" : "#e2e8f0",
+              }}
+            >
+              {postsToday} / {DAILY_POST_LIMIT}
+            </span>
+          </div>
+
+          {postsToday >= DAILY_POST_LIMIT && (
+            <div
+              style={{
+                marginTop: "12px",
+                padding: "10px 14px",
+                borderRadius: "8px",
+                background: "rgba(239,68,68,0.15)",
+                border: "1px solid #ef4444",
+                color: "#fca5a5",
+                fontSize: "15px",
+                fontWeight: 700,
+              }}
+            >
+              ⛔ {LIMIT_HIT_MESSAGE}
+            </div>
+          )}
 
           <div
             style={{
