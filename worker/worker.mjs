@@ -16,6 +16,8 @@ import {
 import {
   handleFacebookGroupPost,
 } from "./platforms/facebook/groupPost.mjs";
+import { handleFacebookDeletePost } from "./platforms/facebook/deletePost.mjs";
+import { postRowFor, FB_REMOVE_PAUSE_MS } from "./platforms/facebook/postRecord.mjs";
 
 import {
   handleIpropertyCreateListing,
@@ -348,6 +350,43 @@ async function facebookLimitReached() {
   return false;
 }
 
+// Saves each finished Facebook group post (with its link) to MIB's facebook_posts table, and marks a
+// deleted post as removed. Best effort: a problem here is logged and never fails the job itself.
+async function recordFinishedPost(job, result) {
+  try {
+    if (job.job_type === "facebook_group_post") {
+      const row = postRowFor(job, result);
+      if (!row) return;
+      const { error } = await supabase.from("facebook_posts").insert(row);
+      if (error) console.error("Could not save the post record (has 14_facebook_posts.sql been run?):", error.message);
+    } else if (job.job_type === "facebook_delete_post") {
+      const rowId = job.payload?.post_row_id;
+      if (!rowId) return;
+      const { error } = await supabase
+        .from("facebook_posts")
+        .update({ status: "removed", removed_at: new Date().toISOString(), error: null })
+        .eq("id", rowId);
+      if (error) console.error("Could not mark the post as removed:", error.message);
+      skipClaimsUntil = Date.now() + FB_REMOVE_PAUSE_MS;
+    }
+  } catch (recordError) {
+    console.error("Post record error:", recordError instanceof Error ? recordError.message : recordError);
+  }
+}
+
+async function recordFailedRemoval(job, message) {
+  if (job.job_type !== "facebook_delete_post" || !job.payload?.post_row_id) return;
+  try {
+    await supabase
+      .from("facebook_posts")
+      .update({ status: "remove_failed", error: String(message).slice(0, 500) })
+      .eq("id", job.payload.post_row_id);
+  } catch {
+    // the job itself is already reported as failed
+  }
+  skipClaimsUntil = Date.now() + FB_REMOVE_PAUSE_MS;
+}
+
 async function completeJob(
   jobId,
   result,
@@ -631,6 +670,11 @@ async function executeJob(
         job
       );
 
+    case "facebook_delete_post":
+      return await handleFacebookDeletePost(
+        job
+      );
+
     case "iproperty_create_listing": {
       const session =
         await ensureFreshSession();
@@ -813,11 +857,15 @@ async function checkForJobs() {
       job.id,
       result
     );
+
+    await recordFinishedPost(job, result);
   } catch (error) {
     const message =
       error instanceof Error
         ? error.message
         : "Unknown job error.";
+
+    await recordFailedRemoval(job, message);
 
     await failJob(
       job.id,
