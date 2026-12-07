@@ -1,4 +1,5 @@
 import { pollDelayMs, shouldCloseBrowsers, idleCloseMs } from "./polling.mjs";
+import { dailyPostLimit, dailyLimitWarning, startOfDayIso } from "./dailyLimit.mjs";
 import { closeFacebookBrowser } from "./platforms/facebook/browser.mjs";
 import { closeIpropertyBrowser } from "./platforms/iproperty/browser.mjs";
 import { closeGoogleBrowser } from "./platforms/google/browser.mjs";
@@ -316,9 +317,43 @@ async function heartbeat() {
   );
 }
 
+// How many Facebook group posts were finished today (Malaysian day), on any computer.
+// Returns the warning to show when this post would go over the daily limit, otherwise null.
+// Never blocks or fails a job: if the count cannot be read, the post simply goes ahead.
+async function checkDailyPostLimit() {
+  const limit = dailyPostLimit();
+  if (limit <= 0) return null;
+
+  try {
+    const { count, error } = await supabase
+      .from("desktop_jobs")
+      .select("id", { count: "exact", head: true })
+      .eq("job_type", "facebook_group_post")
+      .eq("status", "completed")
+      .gte("completed_at", startOfDayIso());
+
+    if (error || typeof count !== "number") return null;
+
+    const warning = dailyLimitWarning(count, limit);
+
+    if (warning) {
+      console.warn("");
+      console.warn("=================================");
+      console.warn(`⚠ ${warning}`);
+      console.warn("=================================");
+      console.warn("");
+    }
+
+    return warning;
+  } catch {
+    return null;
+  }
+}
+
 async function completeJob(
   jobId,
-  result
+  result,
+  note = null
 ) {
   const {
     error,
@@ -334,8 +369,10 @@ async function completeJob(
         completed_at:
           new Date().toISOString(),
 
+        // A finished job normally has no error. A daily-limit warning is kept here so the MIB
+        // queue shows it under this job ("What went wrong" in the website's queue).
         error:
-          null,
+          note,
       })
       .eq(
         "id",
@@ -763,6 +800,11 @@ async function checkForJobs() {
   console.log("");
 
   try {
+    const limitWarning =
+      job.job_type === "facebook_group_post"
+        ? await checkDailyPostLimit()
+        : null;
+
     const result =
       await executeJob(
         job
@@ -770,7 +812,8 @@ async function checkForJobs() {
 
     await completeJob(
       job.id,
-      result
+      result,
+      limitWarning
     );
   } catch (error) {
     const message =

@@ -19,6 +19,7 @@ import {
   findPostButton,
   clickPostButton,
 } from "./postButton.mjs";
+import { FACEBOOK_LIMIT_ERROR } from "../../dailyLimit.mjs";
 
 import {
   verifyFacebookGroupPost,
@@ -1410,6 +1411,15 @@ export async function handleFacebookGroupPost(
         page,
         message
       );
+
+    if (
+      verification.status ===
+      "limited"
+    ) {
+      throw new Error(
+        FACEBOOK_LIMIT_ERROR
+      );
+    }
 
     if (
       verification.status ===
