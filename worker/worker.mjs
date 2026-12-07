@@ -1,5 +1,5 @@
 import { pollDelayMs, shouldCloseBrowsers, idleCloseMs } from "./polling.mjs";
-import { dailyPostLimit, dailyLimitWarning, startOfDayIso } from "./dailyLimit.mjs";
+import { dailyPostLimit, limitReached, startOfDayIso, LIMIT_HIT_MESSAGE } from "./dailyLimit.mjs";
 import { closeFacebookBrowser } from "./platforms/facebook/browser.mjs";
 import { closeIpropertyBrowser } from "./platforms/iproperty/browser.mjs";
 import { closeGoogleBrowser } from "./platforms/google/browser.mjs";
@@ -317,12 +317,11 @@ async function heartbeat() {
   );
 }
 
-// How many Facebook group posts were finished today (Malaysian day), on any computer.
-// Returns the warning to show when this post would go over the daily limit, otherwise null.
-// Never blocks or fails a job: if the count cannot be read, the post simply goes ahead.
-async function checkDailyPostLimit() {
+// True when today's finished Facebook group posts (Malaysian day, all computers) have reached the limit.
+// If the count cannot be read, this says false: posting is never stopped by a failed lookup.
+async function facebookLimitReached() {
   const limit = dailyPostLimit();
-  if (limit <= 0) return null;
+  if (limit <= 0) return false;
 
   try {
     const { count, error } = await supabase
@@ -332,22 +331,21 @@ async function checkDailyPostLimit() {
       .eq("status", "completed")
       .gte("completed_at", startOfDayIso());
 
-    if (error || typeof count !== "number") return null;
+    if (error || typeof count !== "number") return false;
 
-    const warning = dailyLimitWarning(count, limit);
-
-    if (warning) {
+    if (limitReached(count, limit)) {
       console.warn("");
       console.warn("=================================");
-      console.warn(`⚠ ${warning}`);
+      console.warn(`⛔ ${LIMIT_HIT_MESSAGE} (${count} posts today, limit ${limit})`);
       console.warn("=================================");
       console.warn("");
+      return true;
     }
-
-    return warning;
   } catch {
-    return null;
+    // fall through
   }
+
+  return false;
 }
 
 async function completeJob(
@@ -369,8 +367,8 @@ async function completeJob(
         completed_at:
           new Date().toISOString(),
 
-        // A finished job normally has no error. A daily-limit warning is kept here so the MIB
-        // queue shows it under this job ("What went wrong" in the website's queue).
+        // A finished job normally has no error (this clears the daily-limit note a waiting job carried). Any note is shown in the MIB
+        // queue under this job.
         error:
           note,
       })
@@ -755,6 +753,17 @@ async function checkForJobs() {
     return;
   }
 
+  // Daily limit reached: the post goes back in the queue untouched and waits for tomorrow.
+  if (job.job_type === "facebook_group_post" && (await facebookLimitReached())) {
+    await supabase
+      .from("desktop_jobs")
+      .update({ status: "queued", error: LIMIT_HIT_MESSAGE })
+      .eq("id", job.id);
+
+    skipClaimsUntil = Date.now() + 10 * 60_000;
+    return;
+  }
+
   lastActivityAt = Date.now();
 
   currentJobId =
@@ -800,11 +809,6 @@ async function checkForJobs() {
   console.log("");
 
   try {
-    const limitWarning =
-      job.job_type === "facebook_group_post"
-        ? await checkDailyPostLimit()
-        : null;
-
     const result =
       await executeJob(
         job
@@ -812,8 +816,7 @@ async function checkForJobs() {
 
     await completeJob(
       job.id,
-      result,
-      limitWarning
+      result
     );
   } catch (error) {
     const message =
