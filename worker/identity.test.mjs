@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { workerNamesFrom, hasExplicitName, workerNameFrom, canRun, profileDirFor, pickWorkerRow } from "./identity.mjs";
+import { workerNamesFrom, extraWorkersFrom, hasExplicitName, workerNameFrom, canRun, profileDirFor, pickWorkerRow } from "./identity.mjs";
 
 test("no name means Woody, so the normal start-up is unchanged", () => {
   assert.equal(workerNameFrom([], {}), "Woody");
@@ -47,4 +47,14 @@ test("started with no name, one app runs Woody and Becky; with a name, only that
   assert.deepEqual(workerNamesFrom([], { MIB_WORKER_NAME: "Woody" }), ["Woody"]);
   assert.equal(hasExplicitName(["--name"], {}), false);
   assert.equal(hasExplicitName([], { MIB_WORKER_NAME: "  " }), false);
+});
+
+test("extra posting workers come from MIB_EXTRA_WORKERS and never repeat Woody or Becky", () => {
+  assert.deepEqual(extraWorkersFrom({}), []);
+  assert.deepEqual(extraWorkersFrom({ MIB_EXTRA_WORKERS: "pecker, Joe ,pecker,Woody,becky,,Bad<name>" }), ["Pecker", "Joe", "Badname"]);
+  assert.deepEqual(workerNamesFrom([], { MIB_EXTRA_WORKERS: "Pecker" }), ["Woody", "Becky", "Pecker"]);
+  assert.deepEqual(workerNamesFrom(["--name", "Pecker"], { MIB_EXTRA_WORKERS: "Joe" }), ["Pecker"]);
+  assert.equal(canRun("Pecker", "facebook_group_post"), true);
+  assert.equal(canRun("Pecker", "listing_intake"), false);
+  assert.ok(profileDirFor("Pecker", "/h").endsWith("facebook-profile-pecker"));
 });

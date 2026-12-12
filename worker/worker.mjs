@@ -5,7 +5,7 @@ import { closeIpropertyBrowser } from "./platforms/iproperty/browser.mjs";
 import { closeGoogleBrowser } from "./platforms/google/browser.mjs";
 import "dotenv/config";
 import "./nameSetup.mjs";
-import { canRun, pickWorkerRow, workerNamesFrom, INTAKE_WORKER } from "./identity.mjs";
+import { canRun, pickWorkerRow, workerNamesFrom, INTAKE_WORKER, DEFAULT_WORKER_NAME } from "./identity.mjs";
 
 import { createClient } from "@supabase/supabase-js";
 
@@ -319,7 +319,7 @@ async function heartbeat() {
   );
 }
 
-// True when today's finished Facebook group posts (Malaysian day, all computers) have reached the limit.
+// True when today's finished Facebook group posts by THIS worker's account (Malaysian day) have reached the limit.
 // If the count cannot be read, this says false: posting is never stopped by a failed lookup.
 async function facebookLimitReached() {
   const limit = dailyPostLimit();
@@ -331,6 +331,7 @@ async function facebookLimitReached() {
       .select("id", { count: "exact", head: true })
       .eq("job_type", "facebook_group_post")
       .eq("status", "completed")
+      .eq("worker_id", workerId) // each Facebook account (worker) has its own daily count
       .gte("completed_at", startOfDayIso());
 
     if (error || typeof count !== "number") return false;
@@ -979,7 +980,7 @@ return {
 for (const name of WORKER_NAMES) {
   // Woody failing to start ends the app, as it always did. Becky failing (for example before the database
   // change for named workers has been run) never takes Woody down.
-  lanes.push(createLane(name, { exitOnStartFail: WORKER_NAMES.length === 1 || name !== INTAKE_WORKER }));
+  lanes.push(createLane(name, { exitOnStartFail: WORKER_NAMES.length === 1 || name === DEFAULT_WORKER_NAME }));
 }
 
 for (const lane of lanes) {

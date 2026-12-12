@@ -46,9 +46,26 @@ export function hasExplicitName(argv = [], env = {}) {
   return args.some((a, i) => (a === "--name" && Boolean(args[i + 1])) || (a.startsWith("--name=") && a.length > 7)) || Boolean(String(env.MIB_WORKER_NAME ?? "").trim());
 }
 
-/** The workers this process runs: just the one asked for, or Woody and Becky together. */
+/**
+ * Extra posting workers (a second Facebook account, say), from MIB_EXTRA_WORKERS="Pecker" or "Pecker,Joe".
+ * Each one has its own name, its own Facebook login folder and its own daily count. Becky and Woody are never repeated.
+ */
+export function extraWorkersFrom(env = {}) {
+  const out = [];
+  for (const part of String(env.MIB_EXTRA_WORKERS ?? "").split(",")) {
+    const clean = part.replace(/[^A-Za-z0-9 _-]/g, "").replace(/\s+/g, " ").trim().slice(0, 30);
+    if (!clean) continue;
+    const name = clean.charAt(0).toUpperCase() + clean.slice(1);
+    if (DEFAULT_WORKERS.some((d) => d.toLowerCase() === name.toLowerCase())) continue;
+    if (out.some((o) => o.toLowerCase() === name.toLowerCase())) continue;
+    out.push(name);
+  }
+  return out;
+}
+
+/** The workers this process runs: just the one asked for, or Woody and Becky (plus any extra posting workers) together. */
 export function workerNamesFrom(argv = [], env = {}) {
-  return hasExplicitName(argv, env) ? [workerNameFrom(argv, env)] : [...DEFAULT_WORKERS];
+  return hasExplicitName(argv, env) ? [workerNameFrom(argv, env)] : [...DEFAULT_WORKERS, ...extraWorkersFrom(env)];
 }
 
 const isIntake = (name) => String(name ?? "").trim().toLowerCase() === INTAKE_WORKER.toLowerCase();
