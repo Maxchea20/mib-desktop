@@ -1,7 +1,7 @@
 import { INTAKE_INSTRUCTIONS } from "./parse.mjs";
 
 const OPENAI_URL = "https://api.openai.com/v1/responses";
-const MODEL = "gpt-5-mini";
+const MODEL = process.env.OPENAI_TEXT_MODEL?.trim() || "gpt-5.4-mini";
 
 /** The text of an OpenAI "responses" answer (the SDK's output_text, done by hand). */
 export function extractOutputText(json) {
