@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cleanPostLink, pickPostLink, searchTextOf, isDeletablePostLink } from "./postLink.mjs";
+import { describeHrefs, cleanPostLink, pickPostLink, searchTextOf, isDeletablePostLink } from "./postLink.mjs";
 
 test("cleans a group post link and drops tracking", () => {
   assert.equal(cleanPostLink("https://www.facebook.com/groups/123456/posts/987654321/?__cft__[0]=abc&__tn__=%2CO"), "https://www.facebook.com/groups/123456/posts/987654321/");
@@ -32,6 +32,16 @@ test("picks the first post link, and only from the same group when known", () =>
   assert.equal(pickPostLink([], "x"), null);
 });
 
+test("accepts the newer pfbid post ids", () => {
+  assert.equal(cleanPostLink("https://www.facebook.com/groups/123456/posts/pfbid02AbCdEf123xyz/?__cft__[0]=abc"), "https://www.facebook.com/groups/123456/posts/pfbid02AbCdEf123xyz/");
+});
+
+test("a group named in words still matches a post link that uses the group number", () => {
+  const hrefs = ["https://www.facebook.com/groups/123456789/posts/pfbid02Abc/"];
+  assert.equal(pickPostLink(hrefs, "https://www.facebook.com/groups/ipoh.property/"), "https://www.facebook.com/groups/123456789/posts/pfbid02Abc/");
+  assert.equal(pickPostLink(hrefs, "https://www.facebook.com/groups/777/"), null);
+});
+
 test("the search text is the first line with real words, cut short", () => {
   assert.equal(searchTextOf("🔥🔥\n\nFor Sale: Pengkalan Factory, 2 acres\nmore"), "For Sale: Pengkalan Factory, 2 acres");
   assert.equal(searchTextOf("A".repeat(100)).length, 40);
@@ -43,4 +53,14 @@ test("recognises Facebook's 'gone' page", async () => {
   assert.ok(looksDeleted("This content isn't available right now. When this happens, it's usually because..."));
   assert.ok(looksDeleted("Sorry, this page isn't available"));
   assert.ok(!looksDeleted("For sale: Pengkalan factory. 12 comments"));
+});
+
+test("describeHrefs masks ids and keeps only the shape", () => {
+  const out = describeHrefs([
+    "https://www.facebook.com/groups/ipoh.property/posts/pfbid02AbCdEf123/?__cft__[0]=x&__tn__=y",
+    "https://www.facebook.com/groups/123456789012/user/100001234567/",
+    "https://example.com/a",
+    "not a url",
+  ]);
+  assert.deepEqual(out, ["/groups/G/posts/pfbid#/?__cft__[0]&__tn__", "/groups/G/user/#/"]);
 });

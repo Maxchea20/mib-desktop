@@ -11,7 +11,8 @@
 */
 
 /** A real post link: facebook.com/groups/<group>/posts/<id> or /permalink/<id>. */
-const POST_LINK = /^https?:\/\/(?:www\.|m\.|web\.)?facebook\.com\/groups\/([^/?#]+)\/(?:posts|permalink)\/(\d+)/i;
+// The post id is digits (older links) or "pfbid..." letters+digits (what Facebook uses now).
+const POST_LINK = /^https?:\/\/(?:www\.|m\.|web\.)?facebook\.com\/groups\/([^/?#]+)\/(?:posts|permalink)\/(\d+|pfbid[A-Za-z0-9]+)/i;
 
 /** The clean, canonical link for a post href, or null when it is not a group post link. */
 export function cleanPostLink(href) {
@@ -31,14 +32,17 @@ function groupKey(groupUrl) {
  */
 export function pickPostLink(hrefs, groupUrl = "") {
   const want = groupKey(groupUrl);
+  let fallback = null;
   for (const href of hrefs ?? []) {
     const link = cleanPostLink(href);
     if (!link) continue;
     const got = decodeURIComponent(/groups\/([^/]+)/.exec(link)[1]).toLowerCase();
-    if (want && got !== want) continue;
-    return link;
+    if (!want || got === want) return link;
+    // The group link may use its name (facebook.com/groups/ipoh.property) while the post link uses
+    // the group's number. They cannot be compared then, so keep the link as a second choice.
+    if (!/^\d+$/.test(want) && /^\d+$/.test(got) && !fallback) fallback = link;
   }
-  return null;
+  return fallback;
 }
 
 /** The first line of the message that has real words in it: used to find our own post on the page. */
@@ -55,26 +59,67 @@ export function isDeletablePostLink(url) {
   return cleanPostLink(url) !== null;
 }
 
+/** What the links on the page look like, with ids masked, so a failure can be diagnosed from the log. */
+export function describeHrefs(hrefs, max = 6) {
+  const shapes = new Set();
+  for (const href of hrefs ?? []) {
+    let u;
+    try { u = new URL(String(href)); } catch { continue; }
+    if (!/facebook\.com$/i.test(u.hostname)) continue;
+    const path = u.pathname
+      .replace(/pfbid[A-Za-z0-9]+/g, "pfbid#")
+      .replace(/\d{5,}/g, "#")
+      .replace(/^\/groups\/[^/]+/, "/groups/G");
+    shapes.add(path + (u.search ? "?" + [...u.searchParams.keys()].slice(0, 3).join("&") : ""));
+    if (shapes.size >= max) break;
+  }
+  return [...shapes];
+}
+
+/** A short "time ago" link text such as "Just now", "2m", "1 hr", "Yesterday". */
+const TIME_TEXT = /^(just now|now|\d+\s?(s|sec|secs|m|min|mins|h|hr|hrs|d|w)\b|yesterday)/i;
+
 /**
  * Look for our own just-made post on the open group page and return its link, or null.
- * Tries the page as it is, then once more after a reload. Never throws.
+ * Facebook only fills in a post's link when the mouse is over its time stamp, so the time
+ * stamp is hovered first. Tries the page as it is, then once more after a reload. Never throws.
  */
 export async function findNewPostLink(page, message, groupUrl) {
   const needle = searchTextOf(message);
   if (!needle) return null;
 
+  let lastHrefs = [];
+  let articleCount = 0;
+
   const read = async () => {
     try {
-      return await page.evaluate((text) => {
-        const articles = Array.from(document.querySelectorAll('[role="article"]'));
-        const mine = articles.filter((a) => (a.innerText || "").includes(text));
-        const hrefs = [];
-        for (const a of mine) for (const link of a.querySelectorAll("a[href]")) hrefs.push(link.href);
-        return hrefs;
-      }, needle);
+      const mine = page.locator('[role="article"]').filter({ hasText: needle });
+      articleCount = await mine.count();
+      if (articleCount === 0) return [];
+      const article = mine.first();
+      // Hover each time-looking link so Facebook writes the real address into it.
+      const links = article.locator("a[href]");
+      const total = Math.min(await links.count(), 40);
+      for (let i = 0; i < total; i++) {
+        const link = links.nth(i);
+        const text = ((await link.innerText({ timeout: 500 }).catch(() => "")) || "").trim();
+        if (text && text.length <= 14 && TIME_TEXT.test(text)) {
+          await link.hover({ timeout: 1500 }).catch(() => {});
+          await page.waitForTimeout(250).catch(() => {});
+        }
+      }
+      const hrefs = await article.locator("a[href]").evaluateAll((els) => els.map((e) => e.href));
+      lastHrefs = hrefs;
+      return hrefs;
     } catch {
       return [];
     }
+  };
+
+  const log = () => {
+    try {
+      console.log(`Post link search: ${articleCount} matching post(s) on the page; link shapes seen: ${JSON.stringify(describeHrefs(lastHrefs))}`);
+    } catch { /* logging only */ }
   };
 
   for (let attempt = 0; attempt < 6; attempt++) {
@@ -86,8 +131,11 @@ export async function findNewPostLink(page, message, groupUrl) {
   try {
     await page.reload({ waitUntil: "domcontentloaded", timeout: 30000 });
     await page.waitForTimeout(4000);
-    return pickPostLink(await read(), groupUrl);
+    const link = pickPostLink(await read(), groupUrl);
+    if (!link) log();
+    return link;
   } catch {
+    log();
     return null;
   }
 }
