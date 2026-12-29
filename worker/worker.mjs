@@ -1,12 +1,13 @@
 import { pollDelayMs, shouldCloseBrowsers, idleCloseMs } from "./polling.mjs";
 import { dailyPostLimit, pageDailyPostLimit, limitReached, startOfDayIso, LIMIT_HIT_MESSAGE, PAGE_LIMIT_HIT_MESSAGE, PAGE_POST_PAUSE_MS } from "./dailyLimit.mjs";
 import { closeFacebookBrowser, closePattyBrowser } from "./platforms/facebook/browser.mjs";
+import { statsAreDue, runNightlyStats, statsHour, readingDayDue } from "./platforms/facebook/nightlyStats.mjs";
 import { pattyIsReady } from "./platforms/facebook/actingAs.mjs";
 import { closeIpropertyBrowser } from "./platforms/iproperty/browser.mjs";
 import { closeGoogleBrowser } from "./platforms/google/browser.mjs";
 import "dotenv/config";
 import "./nameSetup.mjs";
-import { canRun, pickWorkerRow, workerNamesFrom, INTAKE_WORKER, PAGE_WORKER, PAGE_POST_JOB, PAGE_DELETE_JOB } from "./identity.mjs";
+import { canRun, pickWorkerRow, workerNamesFrom, DEFAULT_WORKER_NAME, INTAKE_WORKER, PAGE_WORKER, PAGE_POST_JOB, PAGE_DELETE_JOB } from "./identity.mjs";
 
 import { createClient } from "@supabase/supabase-js";
 
@@ -192,6 +193,33 @@ async function closePostingBrowsersWhenQuiet() {
   await closeFacebookBrowser();
   await closeIpropertyBrowser();
   await closeGoogleBrowser();
+}
+
+// Once a night, when the queue is quiet: save how many views each group post has (see postStats.mjs).
+const statsState = { doneFor: null, triedFor: null, tries: 0, lastTryAt: 0 };
+
+async function nightlyStatsWhenQuiet() {
+  if (WORKER_NAME !== DEFAULT_WORKER_NAME && WORKER_NAME !== PAGE_WORKER) return;
+  if (!workerId || auth.isFatal() || currentJobId) return;
+  if (!statsAreDue({ now: Date.now(), lastActivityAt, state: statsState, hour: statsHour() })) return;
+
+  const readingDay = readingDayDue(Date.now(), statsHour());
+  if (statsState.triedFor !== readingDay) Object.assign(statsState, { triedFor: readingDay, tries: 0 });
+  statsState.tries += 1;
+  statsState.lastTryAt = Date.now();
+
+  currentJobId = "post-stats"; // a new posting job waits until the reading is finished
+  try {
+    await ensureFreshSession();
+    await runNightlyStats({ supabase, readingDay, asPage: WORKER_NAME === PAGE_WORKER, refresh: ensureFreshSession });
+    statsState.doneFor = readingDay;
+  } catch (statsError) {
+    console.error(`[${WORKER_NAME}] Post numbers were not saved:`, statsError instanceof Error ? statsError.message : statsError);
+  } finally {
+    currentJobId = null;
+    lastActivityAt = Date.now(); // the browser then closes as usual
+    if (authFailed && allIdle()) process.exit(2);
+  }
 }
 
 function stopTimers() {
@@ -957,6 +985,7 @@ async function startWorker() {
       pollTimer = setTimeout(async () => {
         try {
           await checkForJobs();
+          await nightlyStatsWhenQuiet();
           await closePostingBrowsersWhenQuiet();
         } catch (pollError) {
           console.error("Job polling error:", pollError instanceof Error ? pollError.message : pollError);
