@@ -364,6 +364,11 @@ async function recordFinishedPost(job, result) {
     if (job.job_type === "facebook_group_post" || job.job_type === PAGE_POST_JOB) {
       const row = postRowFor(job, result);
       if (!row) return;
+      if (row.post_url) {
+        // A link already saved for an earlier post is not this one's (the new post is not showing yet).
+        const { data: known } = await supabase.from("facebook_posts").select("id").eq("post_url", row.post_url).limit(1);
+        if (known?.length) row.post_url = null;
+      }
       const { error } = await supabase.from("facebook_posts").insert(row);
       if (error) console.error("Could not save the post record (has 14_facebook_posts.sql been run?):", error.message);
     } else if (job.job_type === "facebook_delete_post" || job.job_type === PAGE_DELETE_JOB) {

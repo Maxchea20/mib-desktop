@@ -1,7 +1,7 @@
 import { getFacebookBrowserPage, getPattyBrowserPage } from "./browser.mjs";
 import { assertActingAsPage, assertActingAsProfile, switchToPage } from "./actingAs.mjs";
 import { waitForFacebookLogin } from "./login.mjs";
-import { isDeletablePostLink, looksDeleted } from "./postLink.mjs";
+import { isDeletablePostLink, looksDeleted, postIdOf } from "./postLink.mjs";
 
 /*
 |--------------------------------------------------------------------------
@@ -15,7 +15,7 @@ import { isDeletablePostLink, looksDeleted } from "./postLink.mjs";
 |
 */
 
-const NAV_TIMEOUT = 30000;
+const NAV_TIMEOUT = 45000;
 
 async function clickFirst(locators, timeout = 8000) {
   for (const locator of locators) {
@@ -29,6 +29,62 @@ async function clickFirst(locators, timeout = 8000) {
     }
   }
   return false;
+}
+
+const POST_MENU = '[aria-label*="ctions for this post" i]';
+const DELETE_ITEM = /^(delete post|move to trash|delete)$/i;
+
+/**
+ * The "..." button of exactly this post, or null. Facebook opens a post in a window ON TOP of
+ * other posts, which can be yours too, so a button only counts when the window it is in carries this post's number.
+ */
+export async function findPostMenu(page, postId, { timeoutMs = 45000 } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const buttons = page.locator(`[role="dialog"] ${POST_MENU}`);
+    const count = await buttons.count().catch(() => 0);
+    for (let i = 0; i < count; i++) {
+      const button = buttons.nth(i);
+      const right = await button
+        .evaluate((el, id) => new RegExp(`(^|\\D)${id}(\\D|$)`).test(el.closest('[role="dialog"]').innerHTML), postId)
+        .catch(() => false);
+      if (right && (await button.isVisible().catch(() => false))) return button;
+    }
+    await page.waitForTimeout(500);
+  }
+  return null;
+}
+
+/**
+ * Open the menu and return its Delete choice, or null.
+ * The menu can take several seconds to fill, and a second click would close it again. So it clicks
+ * again only while the button itself says the menu is closed (a too early click is ignored by Facebook).
+ */
+export async function openDeleteChoice(page, menuButton, { timeoutMs = 45000, clickAgainMs = 3000, settleMs = 3000 } = {}) {
+  const items = page.locator('[role="menuitem"]:visible');
+  const item = page.getByRole("menuitem", { name: DELETE_ITEM }).first();
+  const deadline = Date.now() + timeoutMs;
+  let lastClick = 0;
+  let filledAt = 0;
+
+  while (Date.now() < deadline) {
+    if (await item.isVisible().catch(() => false)) return item;
+
+    if ((await items.count().catch(() => 0)) > 0) {
+      // The menu is showing its choices and Delete is not one of them.
+      filledAt ||= Date.now();
+      if (Date.now() - filledAt >= settleMs) return null;
+    } else {
+      filledAt = 0;
+      const open = (await menuButton.getAttribute("aria-expanded", { timeout: 2000 }).catch(() => null)) === "true";
+      if (!open && Date.now() - lastClick >= clickAgainMs) {
+        await menuButton.click({ timeout: 5000 }).catch(() => {});
+        lastClick = Date.now();
+      }
+    }
+    await page.waitForTimeout(300);
+  }
+  return null;
 }
 
 export async function handleFacebookDeletePost(job, { asPage = false } = {}) {
@@ -59,25 +115,16 @@ export async function handleFacebookDeletePost(job, { asPage = false } = {}) {
     return { success: true, status: "removed", message: "The post was already gone from Facebook.", post_url: postUrl, already_gone: true };
   }
 
-  const article = page.locator('[role="article"]').first();
-
-  const menuOpened = await clickFirst([
-    article.locator('[aria-label="Actions for this post"]'),
-    article.locator('[aria-label="More"]'),
-    page.locator('[aria-label="Actions for this post"]'),
-    page.locator('div[role="button"][aria-label*="ctions for this post" i]'),
-  ]);
-  if (!menuOpened) {
-    throw new Error("Could not find the post's ... menu. The post may not be yours, or Facebook changed the page layout.");
+  const menuButton = await findPostMenu(page, postIdOf(postUrl));
+  if (!menuButton) {
+    throw new Error("Could not open this exact post, so nothing was deleted. The post may not be yours, or Facebook changed the page layout.");
   }
 
-  const deleteChosen = await clickFirst([
-    page.getByRole("menuitem", { name: /^(delete post|move to trash|delete)$/i }),
-    page.locator('[role="menuitem"]', { hasText: /^(delete post|move to trash|delete)$/i }),
-  ]);
-  if (!deleteChosen) {
+  const deleteChoice = await openDeleteChoice(page, menuButton);
+  if (!deleteChoice) {
     throw new Error("The post menu has no Delete option for this post, so it was not deleted.");
   }
+  await deleteChoice.click({ timeout: 5000 });
 
   const confirmed = await clickFirst([
     page.locator('[role="dialog"]').getByRole("button", { name: /^(delete|move to trash|remove)$/i }),
