@@ -1,4 +1,5 @@
-import { getFacebookBrowserPage } from "./browser.mjs";
+import { getFacebookBrowserPage, getPattyBrowserPage } from "./browser.mjs";
+import { assertActingAsPage, assertActingAsProfile, switchToPage } from "./actingAs.mjs";
 import { waitForFacebookLogin } from "./login.mjs";
 import { isDeletablePostLink, looksDeleted } from "./postLink.mjs";
 
@@ -30,7 +31,7 @@ async function clickFirst(locators, timeout = 8000) {
   return false;
 }
 
-export async function handleFacebookDeletePost(job) {
+export async function handleFacebookDeletePost(job, { asPage = false } = {}) {
   const payload = job?.payload ?? {};
   const postUrl = String(payload.post_url ?? "").trim();
 
@@ -44,11 +45,13 @@ export async function handleFacebookDeletePost(job) {
   console.log("=================================");
   console.log("Post:", postUrl);
 
-  const page = await getFacebookBrowserPage();
+  const page = asPage ? await getPattyBrowserPage() : await getFacebookBrowserPage();
+  if (asPage) await switchToPage(page);
 
   await page.goto(postUrl, { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT });
   await page.waitForTimeout(3500);
   await waitForFacebookLogin(page);
+  await (asPage ? assertActingAsPage : assertActingAsProfile)(page);
 
   const before = await page.locator("body").innerText().catch(() => "");
   if (looksDeleted(before)) {

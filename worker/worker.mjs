@@ -1,11 +1,12 @@
 import { pollDelayMs, shouldCloseBrowsers, idleCloseMs } from "./polling.mjs";
-import { dailyPostLimit, limitReached, startOfDayIso, LIMIT_HIT_MESSAGE } from "./dailyLimit.mjs";
-import { closeFacebookBrowser } from "./platforms/facebook/browser.mjs";
+import { dailyPostLimit, pageDailyPostLimit, limitReached, startOfDayIso, LIMIT_HIT_MESSAGE, PAGE_LIMIT_HIT_MESSAGE, PAGE_POST_PAUSE_MS } from "./dailyLimit.mjs";
+import { closeFacebookBrowser, closePattyBrowser } from "./platforms/facebook/browser.mjs";
+import { pattyIsReady } from "./platforms/facebook/actingAs.mjs";
 import { closeIpropertyBrowser } from "./platforms/iproperty/browser.mjs";
 import { closeGoogleBrowser } from "./platforms/google/browser.mjs";
 import "dotenv/config";
 import "./nameSetup.mjs";
-import { canRun, pickWorkerRow, workerNamesFrom, INTAKE_WORKER } from "./identity.mjs";
+import { canRun, pickWorkerRow, workerNamesFrom, INTAKE_WORKER, PAGE_WORKER, PAGE_POST_JOB, PAGE_DELETE_JOB } from "./identity.mjs";
 
 import { createClient } from "@supabase/supabase-js";
 
@@ -100,7 +101,8 @@ const supabase =
 
 // One app runs Woody (posting) and Becky (listing intake) together; each only takes its own kind of job.
 // Started with --name, it runs just that one. See identity.mjs.
-const WORKER_NAMES = workerNamesFrom(process.argv.slice(2), process.env);
+// Patty (posting as the page) joins them once "npm run patty:login" has been done.
+const WORKER_NAMES = workerNamesFrom(process.argv.slice(2), process.env, { pageReady: pattyIsReady() });
 
 const lanes = [];
 
@@ -183,6 +185,10 @@ async function closePostingBrowsersWhenQuiet() {
   })) return;
   browsersClosedForActivityAt = lastActivityAt;
   console.log(`[${WORKER_NAME}] Queue is quiet: closing the posting browsers`);
+  if (WORKER_NAME === PAGE_WORKER) {
+    await closePattyBrowser(); // only her own: Woody may be in the middle of a post
+    return;
+  }
   await closeFacebookBrowser();
   await closeIpropertyBrowser();
   await closeGoogleBrowser();
@@ -321,15 +327,16 @@ async function heartbeat() {
 
 // True when today's finished Facebook group posts (Malaysian day, all computers) have reached the limit.
 // If the count cannot be read, this says false: posting is never stopped by a failed lookup.
-async function facebookLimitReached() {
-  const limit = dailyPostLimit();
+// Woody (profile) and Patty (page) are counted separately, each with its own limit.
+async function facebookLimitReached(jobType) {
+  const limit = jobType === PAGE_POST_JOB ? pageDailyPostLimit() : dailyPostLimit();
   if (limit <= 0) return false;
 
   try {
     const { count, error } = await supabase
       .from("desktop_jobs")
       .select("id", { count: "exact", head: true })
-      .eq("job_type", "facebook_group_post")
+      .eq("job_type", jobType)
       .eq("status", "completed")
       .gte("completed_at", startOfDayIso());
 
@@ -338,7 +345,7 @@ async function facebookLimitReached() {
     if (limitReached(count, limit)) {
       console.warn("");
       console.warn("=================================");
-      console.warn(`⛔ ${LIMIT_HIT_MESSAGE} (${count} posts today, limit ${limit})`);
+      console.warn(`⛔ ${jobType === PAGE_POST_JOB ? PAGE_LIMIT_HIT_MESSAGE : LIMIT_HIT_MESSAGE} (${count} posts today, limit ${limit})`);
       console.warn("=================================");
       console.warn("");
       return true;
@@ -354,12 +361,12 @@ async function facebookLimitReached() {
 // deleted post as removed. Best effort: a problem here is logged and never fails the job itself.
 async function recordFinishedPost(job, result) {
   try {
-    if (job.job_type === "facebook_group_post") {
+    if (job.job_type === "facebook_group_post" || job.job_type === PAGE_POST_JOB) {
       const row = postRowFor(job, result);
       if (!row) return;
       const { error } = await supabase.from("facebook_posts").insert(row);
       if (error) console.error("Could not save the post record (has 14_facebook_posts.sql been run?):", error.message);
-    } else if (job.job_type === "facebook_delete_post") {
+    } else if (job.job_type === "facebook_delete_post" || job.job_type === PAGE_DELETE_JOB) {
       const rowId = job.payload?.post_row_id;
       if (!rowId) return;
       const { error } = await supabase
@@ -375,7 +382,7 @@ async function recordFinishedPost(job, result) {
 }
 
 async function recordFailedRemoval(job, message) {
-  if (job.job_type !== "facebook_delete_post" || !job.payload?.post_row_id) return;
+  if ((job.job_type !== "facebook_delete_post" && job.job_type !== PAGE_DELETE_JOB) || !job.payload?.post_row_id) return;
   try {
     await supabase
       .from("facebook_posts")
@@ -675,6 +682,13 @@ async function executeJob(
         job
       );
 
+    // Patty only (see identity.mjs): the same steps, in her own browser, as the page.
+    case PAGE_POST_JOB:
+      return await handleFacebookGroupPost(job, { asPage: true });
+
+    case PAGE_DELETE_JOB:
+      return await handleFacebookDeletePost(job, { asPage: true });
+
     case "iproperty_create_listing": {
       const session =
         await ensureFreshSession();
@@ -782,7 +796,7 @@ async function checkForJobs() {
     data[0];
 
   // Safety net: this worker only runs its own kind of job. A job of another kind
-  // is put back in the queue untouched (and not looked at again for a minute).
+  // is put back in the queue for whichever worker can run it (and not looked at again here for a minute).
   if (!canRun(WORKER_NAME, job.job_type)) {
     console.log(
       `${WORKER_NAME} does not run "${job.job_type}" jobs. Putting job ${job.id} back in the queue.`
@@ -790,7 +804,7 @@ async function checkForJobs() {
 
     await supabase
       .from("desktop_jobs")
-      .update({ status: "queued" })
+      .update({ status: "queued", worker_id: null })
       .eq("id", job.id);
 
     skipClaimsUntil = Date.now() + 60000;
@@ -798,8 +812,8 @@ async function checkForJobs() {
   }
 
   // Daily limit reached: this post is cancelled with the limit message. Other kinds of job carry on as normal.
-  if (job.job_type === "facebook_group_post" && (await facebookLimitReached())) {
-    await failJob(job.id, LIMIT_HIT_MESSAGE);
+  if ((job.job_type === "facebook_group_post" || job.job_type === PAGE_POST_JOB) && (await facebookLimitReached(job.job_type))) {
+    await failJob(job.id, job.job_type === PAGE_POST_JOB ? PAGE_LIMIT_HIT_MESSAGE : LIMIT_HIT_MESSAGE);
     return;
   }
 
@@ -880,6 +894,10 @@ async function checkForJobs() {
     // Becky waits a little between links, so Facebook does not see a burst of activity.
     if (job.job_type === "listing_intake") {
       skipClaimsUntil = Date.now() + 45000;
+    }
+
+    if (job.job_type === PAGE_POST_JOB) {
+      skipClaimsUntil = Date.now() + PAGE_POST_PAUSE_MS;
     }
 
     if (authFailed && allIdle()) {
@@ -978,8 +996,8 @@ return {
 
 for (const name of WORKER_NAMES) {
   // Woody failing to start ends the app, as it always did. Becky failing (for example before the database
-  // change for named workers has been run) never takes Woody down.
-  lanes.push(createLane(name, { exitOnStartFail: WORKER_NAMES.length === 1 || name !== INTAKE_WORKER }));
+  // change for named workers has been run) never takes Woody down, and neither does Patty.
+  lanes.push(createLane(name, { exitOnStartFail: WORKER_NAMES.length === 1 || (name !== INTAKE_WORKER && name !== PAGE_WORKER) }));
 }
 
 for (const lane of lanes) {

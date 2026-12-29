@@ -4,7 +4,14 @@ import path from "node:path";
 
 import {
   getFacebookBrowserPage,
+  getPattyBrowserPage,
 } from "./browser.mjs";
+
+import {
+  assertActingAsPage,
+  assertActingAsProfile,
+  switchToPage,
+} from "./actingAs.mjs";
 
 import {
   waitForFacebookLogin,
@@ -33,7 +40,7 @@ import { findNewPostLink } from "./postLink.mjs";
 */
 
 const FACEBOOK_NAVIGATION_TIMEOUT =
-  30000;
+  45000;
 
 const PHOTO_BUTTON_TIMEOUT =
   15000;
@@ -1131,7 +1138,8 @@ async function uploadPhotosToFacebook(
 */
 
 export async function handleFacebookGroupPost(
-  job
+  job,
+  { asPage = false } = {}
 ) {
   const payload =
     job?.payload ?? {};
@@ -1226,7 +1234,18 @@ export async function handleFacebookGroupPost(
     */
 
     const page =
-      await getFacebookBrowserPage();
+      asPage
+        ? await getPattyBrowserPage()
+        : await getFacebookBrowserPage();
+
+    const assertIdentity =
+      asPage
+        ? assertActingAsPage
+        : assertActingAsProfile;
+
+    if (asPage) {
+      await switchToPage(page);
+    }
 
     /*
     |--------------------------------------------------------------------------
@@ -1267,6 +1286,8 @@ export async function handleFacebookGroupPost(
       "Facebook session appears active."
     );
 
+    await assertIdentity(page);
+
     /*
     |--------------------------------------------------------------------------
     | 4. Open Group composer
@@ -1284,7 +1305,7 @@ export async function handleFacebookGroupPost(
 
     if (!composer) {
       throw new Error(
-        "Could not find the Facebook Group post composer. The Group may require approval, membership, or Facebook may have changed the page layout."
+        "No post box found in this group (waited up to 45 seconds and tried the Discussion tab). This account may not be a member, the group may not allow it to post, or the internet was too slow."
       );
     }
 
@@ -1393,6 +1414,9 @@ export async function handleFacebookGroupPost(
     | 9. Click Post
     |--------------------------------------------------------------------------
     */
+
+    // Last look: never press Post as the wrong one.
+    await assertIdentity(page);
 
     await clickPostButton(
       postButton

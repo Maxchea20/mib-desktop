@@ -5,7 +5,8 @@
 |
 | Each worker has a name and only its own kind of jobs:
 |
-|   Woody   the posting worker (the default): Facebook groups, iProperty, Google Business, videos
+|   Woody   the posting worker (the default): Facebook groups AS YOUR PROFILE, iProperty, Google Business, videos
+|   Patty   the page worker: Facebook groups AS YOUR PAGE, and nothing else
 |   Becky   the intake worker: reads Facebook links from co-broke agents into draft listings
 |
 | Start Becky with:   node worker/worker.mjs --name Becky
@@ -23,6 +24,10 @@ export const DEFAULT_WORKER_NAME = "Woody";
 export const LEGACY_WORKER_NAME = "MIB Desktop";
 export const INTAKE_WORKER = "Becky";
 export const INTAKE_JOB_TYPE = "listing_intake";
+export const PAGE_WORKER = "Patty";
+export const PAGE_POST_JOB = "facebook_page_group_post";
+export const PAGE_DELETE_JOB = "facebook_page_delete_post";
+export const PAGE_JOB_TYPES = [PAGE_POST_JOB, PAGE_DELETE_JOB];
 /** Started with no name (the usual "npm run tauri dev"), one app runs BOTH workers. */
 export const DEFAULT_WORKERS = [DEFAULT_WORKER_NAME, INTAKE_WORKER];
 
@@ -46,16 +51,21 @@ export function hasExplicitName(argv = [], env = {}) {
   return args.some((a, i) => (a === "--name" && Boolean(args[i + 1])) || (a.startsWith("--name=") && a.length > 7)) || Boolean(String(env.MIB_WORKER_NAME ?? "").trim());
 }
 
-/** The workers this process runs: just the one asked for, or Woody and Becky together. */
-export function workerNamesFrom(argv = [], env = {}) {
-  return hasExplicitName(argv, env) ? [workerNameFrom(argv, env)] : [...DEFAULT_WORKERS];
+/** The workers this process runs: just the one asked for, or Woody and Becky together, plus Patty once she has been set up. */
+export function workerNamesFrom(argv = [], env = {}, { pageReady = false } = {}) {
+  if (hasExplicitName(argv, env)) return [workerNameFrom(argv, env)];
+  return pageReady ? [...DEFAULT_WORKERS, PAGE_WORKER] : [...DEFAULT_WORKERS];
 }
 
 const isIntake = (name) => String(name ?? "").trim().toLowerCase() === INTAKE_WORKER.toLowerCase();
 
-/** Can this worker run this kind of job? Becky only runs intake jobs; every other name runs everything else. */
+const isPage = (name) => String(name ?? "").trim().toLowerCase() === PAGE_WORKER.toLowerCase();
+
+/** Can this worker run this kind of job? Becky only runs intake, Patty only page jobs; every other name runs the rest. */
 export function canRun(name, jobType) {
-  return isIntake(name) ? jobType === INTAKE_JOB_TYPE : jobType !== INTAKE_JOB_TYPE;
+  if (isIntake(name)) return jobType === INTAKE_JOB_TYPE;
+  if (isPage(name)) return PAGE_JOB_TYPES.includes(jobType);
+  return jobType !== INTAKE_JOB_TYPE && !PAGE_JOB_TYPES.includes(jobType);
 }
 
 /**
