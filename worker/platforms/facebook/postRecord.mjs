@@ -29,5 +29,7 @@ export function postRowFor(job, result, now = new Date()) {
     status: result.status === "posted" ? "posted" : "pending",
     job_id: job?.id ?? null,
     posted_at: now.toISOString(),
+    // Only page posts name who posted: the column's own default is 'profile'.
+    ...(job?.job_type === "facebook_page_group_post" ? { posted_as: "page" } : {}),
   };
 }

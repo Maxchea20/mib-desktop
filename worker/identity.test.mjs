@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import path from "node:path";
 import { workerNamesFrom, hasExplicitName, workerNameFrom, canRun, profileDirFor, pickWorkerRow } from "./identity.mjs";
 
 test("no name means Woody, so the normal start-up is unchanged", () => {
@@ -28,8 +29,9 @@ test("Woody never takes intake jobs; Becky takes only intake jobs", () => {
 });
 
 test("Woody keeps the old Facebook folder, Becky gets her own", () => {
-  assert.equal(profileDirFor("Woody", "/h"), "/h/MIB/facebook-profile");
-  assert.equal(profileDirFor("Becky", "/h"), "/h/MIB/facebook-profile-becky");
+  assert.equal(profileDirFor("Woody", "/h"), path.join("/h", "MIB", "facebook-profile"));
+  assert.equal(profileDirFor("Becky", "/h"), path.join("/h", "MIB", "facebook-profile-becky"));
+  assert.equal(profileDirFor("Patty", "/h"), path.join("/h", "MIB", "facebook-profile-patty"));
 });
 
 test("Woody takes over the old MIB Desktop row, so his old jobs still belong to him", () => {
@@ -47,4 +49,20 @@ test("started with no name, one app runs Woody and Becky; with a name, only that
   assert.deepEqual(workerNamesFrom([], { MIB_WORKER_NAME: "Woody" }), ["Woody"]);
   assert.equal(hasExplicitName(["--name"], {}), false);
   assert.equal(hasExplicitName([], { MIB_WORKER_NAME: "  " }), false);
+});
+
+test("Patty takes only page jobs, and nobody else ever takes them", () => {
+  for (const type of ["facebook_page_group_post", "facebook_page_delete_post"]) {
+    assert.equal(canRun("Patty", type), true);
+    for (const other of ["Woody", "Becky", "MIB Desktop"]) assert.equal(canRun(other, type), false);
+  }
+  for (const type of ["facebook_group_post", "facebook_delete_post", "iproperty_create_listing", "google_business_post", "listing_intake", "test_job"]) {
+    assert.equal(canRun("Patty", type), false);
+  }
+});
+
+test("Patty starts with the others only after she has been set up", () => {
+  assert.deepEqual(workerNamesFrom([], {}, { pageReady: true }), ["Woody", "Becky", "Patty"]);
+  assert.deepEqual(workerNamesFrom([], {}, { pageReady: false }), ["Woody", "Becky"]);
+  assert.deepEqual(workerNamesFrom(["--name", "Woody"], {}, { pageReady: true }), ["Woody"]);
 });

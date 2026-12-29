@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  dailyPostLimit, startOfDayIso, limitReached, LIMIT_HIT_MESSAGE, isFacebookLimitText, DEFAULT_DAILY_POST_LIMIT, FACEBOOK_LIMIT_ERROR,
+  dailyPostLimit, startOfDayIso, limitReached, LIMIT_HIT_MESSAGE, isFacebookLimitText, DEFAULT_DAILY_POST_LIMIT, FACEBOOK_LIMIT_ERROR, pageDailyPostLimit,
 } from "./dailyLimit.mjs";
 import { verifyFacebookGroupPost } from "./platforms/facebook/verification.mjs";
 
@@ -55,4 +55,11 @@ test("a post blocked by Facebook's limit is NOT reported as posted, even though 
 test("a normal confirmed post is still reported as posted", async () => {
   const r = await verifyFacebookGroupPost(fakePage("Your post has been published"), "anything");
   assert.equal(r.status, "posted");
+});
+
+test("Patty has her own limit, separate from Woody's", () => {
+  assert.equal(pageDailyPostLimit({}), 10);
+  assert.equal(pageDailyPostLimit({ MIB_DAILY_POST_LIMIT: "250" }), 10);
+  assert.equal(pageDailyPostLimit({ MIB_PAGE_DAILY_POST_LIMIT: "25" }), 25);
+  assert.equal(dailyPostLimit({ MIB_PAGE_DAILY_POST_LIMIT: "25" }), 250);
 });

@@ -1,6 +1,6 @@
-import { chromium } from "playwright";
 import { launchPersistentContextSafe } from "../../profileLaunch.mjs";
 import { browserChannelOption } from "../../browserChannel.mjs";
+import { PAGE_WORKER, profileDirFor } from "../../identity.mjs";
 import path from "node:path";
 import os from "node:os";
 import fs from "node:fs";
@@ -25,99 +25,68 @@ const ACTION_TIMEOUT = Number(
     15000
 );
 
-let browserContext = null;
-let browserPage = null;
+/**
+ * One Facebook browser with its own folder, so its own login and its own "acting as" choice.
+ * Woody and Patty each have one, and both can be open at the same time.
+ */
+export function createFacebookBrowser(profileDir) {
+  let browserContext = null;
+  let browserPage = null;
 
-function ensureProfileDirectory() {
-  if (!fs.existsSync(FACEBOOK_PROFILE_DIR)) {
-    fs.mkdirSync(FACEBOOK_PROFILE_DIR, {
-      recursive: true,
+  async function getPage() {
+    fs.mkdirSync(profileDir, { recursive: true });
+
+    if (browserContext && browserPage && !browserPage.isClosed()) {
+      return browserPage;
+    }
+
+    console.log("");
+    console.log("=================================");
+    console.log("STARTING FACEBOOK BROWSER");
+    console.log("=================================");
+    console.log("Profile:", profileDir);
+
+    browserContext = await launchPersistentContextSafe(profileDir, {
+      ...browserChannelOption(),
+      headless: false,
+      viewport: { width: 1440, height: 900 },
+      locale: "en-US",
+      args: ["--disable-blink-features=AutomationControlled"],
     });
-  }
-}
 
-export async function getFacebookBrowserPage() {
-  ensureProfileDirectory();
+    browserContext.setDefaultTimeout(ACTION_TIMEOUT);
+    browserContext.setDefaultNavigationTimeout(NAVIGATION_TIMEOUT);
 
-  if (
-    browserContext &&
-    browserPage &&
-    !browserPage.isClosed()
-  ) {
+    browserPage = browserContext.pages()[0] ?? (await browserContext.newPage());
+
     return browserPage;
   }
 
-  console.log("");
-  console.log(
-    "================================="
-  );
-  console.log(
-    "STARTING FACEBOOK BROWSER"
-  );
-  console.log(
-    "================================="
-  );
-  console.log(
-    "Profile:",
-    FACEBOOK_PROFILE_DIR
-  );
-
-  browserContext =
-    await launchPersistentContextSafe(
-      FACEBOOK_PROFILE_DIR,
-      {
-        ...browserChannelOption(),
-        headless: false,
-
-        viewport: {
-          width: 1440,
-          height: 900,
-        },
-
-        locale: "en-US",
-
-        args: [
-          "--disable-blink-features=AutomationControlled",
-        ],
+  async function close() {
+    if (browserContext) {
+      try {
+        await browserContext.close();
+      } catch (error) {
+        console.error("Facebook browser close error:", error);
       }
-    );
-
-  browserContext.setDefaultTimeout(
-    ACTION_TIMEOUT
-  );
-
-  browserContext.setDefaultNavigationTimeout(
-    NAVIGATION_TIMEOUT
-  );
-
-  const pages =
-    browserContext.pages();
-
-  if (pages.length > 0) {
-    browserPage = pages[0];
-  } else {
-    browserPage =
-      await browserContext.newPage();
-  }
-
-  return browserPage;
-}
-
-export async function closeFacebookBrowser() {
-  if (browserContext) {
-    try {
-      await browserContext.close();
-    } catch (error) {
-      console.error(
-        "Facebook browser close error:",
-        error
-      );
     }
+
+    browserContext = null;
+    browserPage = null;
   }
 
-  browserContext = null;
-  browserPage = null;
+  return { getPage, close, profileDir };
 }
+
+/** Woody's browser: your personal profile. */
+const profileBrowser = createFacebookBrowser(FACEBOOK_PROFILE_DIR);
+/** Patty's browser: your page. Never Woody's folder, whatever .env says. */
+const pageBrowser = createFacebookBrowser(profileDirFor(PAGE_WORKER));
+
+export const getFacebookBrowserPage = () => profileBrowser.getPage();
+export const closeFacebookBrowser = () => profileBrowser.close();
+export const getPattyBrowserPage = () => pageBrowser.getPage();
+export const closePattyBrowser = () => pageBrowser.close();
 
 export function getFacebookProfileDir() {
   return FACEBOOK_PROFILE_DIR;

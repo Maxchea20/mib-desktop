@@ -1,4 +1,8 @@
-const COMPOSER_OPEN_TIMEOUT = 20000;
+// The longest wait for each step. It goes on the moment the box appears, so this only matters on slow internet.
+const COMPOSER_OPEN_TIMEOUT = 45000;
+const COMPOSER_FIND_TIMEOUT = 45000;
+// On a page with neither "Write something..." nor "Sell Something", try the Discussion tab after this long.
+const DISCUSSION_FALLBACK_MS = 10000;
 const POLL_INTERVAL_MS = 500;
 
 function isCommentLikeEditor(
@@ -226,69 +230,112 @@ async function findPostEditor(page) {
   return null;
 }
 
+/** The first visible element of a locator, or null. */
+async function firstVisible(locator) {
+  const count = await locator.count().catch(() => 0);
+  for (let i = 0; i < count; i++) {
+    const element = locator.nth(i);
+    if (await element.isVisible().catch(() => false)) return element;
+  }
+  return null;
+}
+
+/**
+ * Wait for the group's "Write something..." box and return it, or null if it never appears.
+ *
+ * Some groups open on their "Buy and Sell" tab, which only has "Sell Something" (a different form,
+ * never used here). There the Discussion tab is opened first: that is where "Write something..." is.
+ */
+export async function findWriteSomething(
+  page,
+  {
+    timeoutMs = COMPOSER_FIND_TIMEOUT,
+    fallbackMs = DISCUSSION_FALLBACK_MS,
+    pollMs = POLL_INTERVAL_MS,
+  } = {}
+) {
+  const writeBox = page.getByText("Write something...", { exact: true });
+  const sellButton = page.getByText("Sell Something", { exact: true });
+  const discussionTab = page.getByRole("tab", { name: "Discussion", exact: true });
+
+  const startTime = Date.now();
+  let deadline = startTime + timeoutMs;
+  let discussionOpened = false;
+
+  while (Date.now() < deadline) {
+    const box = await firstVisible(writeBox);
+    if (box) return box;
+
+    if (!discussionOpened) {
+      const onBuyAndSell = (await firstVisible(sellButton)) !== null;
+
+      if (onBuyAndSell || Date.now() - startTime >= fallbackMs) {
+        const tab = await firstVisible(discussionTab);
+        const selected = tab ? await tab.getAttribute("aria-selected").catch(() => null) : null;
+
+        if (tab && selected !== "true") {
+          console.log("This group opened on another tab. Opening Discussion...");
+          const clicked = await tab.click({ timeout: 5000 }).then(() => true, () => false);
+
+          if (clicked) {
+            discussionOpened = true;
+            deadline = Date.now() + timeoutMs; // the new tab gets the full wait too
+          }
+        }
+      }
+    }
+
+    await page.waitForTimeout(pollMs);
+  }
+
+  return null;
+}
+
 export async function openGroupComposer(
-  page
+  page,
+  options = {}
 ) {
   console.log(
     'Looking for "Write something..." composer...'
   );
 
   const writeSomething =
-    page.getByText(
-      "Write something...",
-      {
-        exact: true,
-      }
-    );
+    await findWriteSomething(page, options);
 
-  const count =
-    await writeSomething.count();
-
-  for (
-    let i = 0;
-    i < count;
-    i++
-  ) {
-    const element =
-      writeSomething.nth(i);
-
-    if (
-      !(await element
-        .isVisible()
-        .catch(() => false))
-    ) {
-      continue;
-    }
-
+  if (!writeSomething) {
     console.log(
-      '"Write something..." found. Opening composer...'
+      '"Write something..." did not appear.'
     );
 
-    await element.click();
+    return null;
+  }
 
-    console.log(
-      "Create post dialog opened."
-    );
+  console.log(
+    '"Write something..." found. Opening composer...'
+  );
 
-    // Give Facebook's modal/editor a moment
-    // to finish rendering before polling.
-    await page.waitForTimeout(
-      1000
-    );
+  await writeSomething.click();
 
-    const editor =
-      await findPostEditor(page);
+  console.log(
+    "Create post dialog opened."
+  );
 
-    if (editor) {
-      return editor;
-    }
+  // Give Facebook's modal/editor a moment
+  // to finish rendering before polling.
+  await page.waitForTimeout(
+    1000
+  );
 
+  const editor =
+    await findPostEditor(page);
+
+  if (!editor) {
     console.log(
       "Post editor did not appear."
     );
   }
 
-  return null;
+  return editor;
 }
 
 export async function fillGroupComposer(

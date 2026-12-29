@@ -29,3 +29,9 @@ test("nothing is recorded for failed or other results", () => {
 test("a missing listing id is kept as null", () => {
   assert.equal(postRowFor({ id: "x", payload: {} }, { success: true, status: "posted", group_url: "g" }, now).listing_id, null);
 });
+
+test("a post by Patty is recorded as the page; Woody's rows are unchanged", () => {
+  const done = { success: true, status: "posted" };
+  assert.equal(postRowFor({ ...job, job_type: "facebook_page_group_post" }, done, now).posted_as, "page");
+  assert.equal("posted_as" in postRowFor({ ...job, job_type: "facebook_group_post" }, done, now), false);
+});

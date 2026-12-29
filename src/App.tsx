@@ -5,6 +5,9 @@ import { supabase } from "./lib/supabase";
 // Woody (posting) drives this window and its watchdog. Becky (listing intake) runs in the same app and has her own card below.
 const WORKER_NAME = "Woody";
 const BECKY_NAME = "Becky";
+// Patty posts to groups as the page. She has her own browser, card and daily limit (same default as the worker: MIB_PAGE_DAILY_POST_LIMIT, 10).
+const PATTY_NAME = "Patty";
+const PATTY_DAILY_LIMIT = 10;
 
 // Online means the worker said so AND its heartbeat is recent (it beats every 30 seconds).
 const OFFLINE_AFTER_MS = 90_000;
@@ -70,6 +73,15 @@ function App() {
 
   const [beckyStats, setBeckyStats] =
     useState<PanelStats>({ received: 0, completed: 0, failed: 0, current: null });
+
+  const [patty, setPatty] =
+    useState<WorkerRecord | null>(null);
+
+  const [pattyStats, setPattyStats] =
+    useState<PanelStats>({ received: 0, completed: 0, failed: 0, current: null });
+
+  const [pattyToday, setPattyToday] =
+    useState(0);
 
   const [connectionStatus, setConnectionStatus] =
     useState("Connecting...");
@@ -438,8 +450,12 @@ function App() {
     }
   }
 
-  // Becky's card only reads: her row, her job counts and the job she is on. Every 15 seconds is enough.
-  async function loadBecky() {
+  // Becky's and Patty's cards only read: the worker's row, job counts and current job. Every 15 seconds is enough.
+  async function loadPanel(
+    name: string,
+    setRow: (row: WorkerRecord | null) => void,
+    setStats: (stats: PanelStats) => void
+  ) {
     try {
       const session = await getSession();
 
@@ -447,7 +463,7 @@ function App() {
         .from("desktop_workers")
         .select("id,user_id,worker_name,status,last_seen")
         .eq("user_id", session.user.id)
-        .eq("worker_name", BECKY_NAME)
+        .eq("worker_name", name)
         .maybeSingle();
 
       if (rowError) {
@@ -455,11 +471,11 @@ function App() {
       }
 
       if (!row) {
-        setBecky(null);
+        setRow(null);
         return;
       }
 
-      setBecky(row as WorkerRecord);
+      setRow(row as WorkerRecord);
 
       const count = (status?: string) => {
         let q = supabase
@@ -487,14 +503,32 @@ function App() {
           .limit(1),
       ]);
 
-      setBeckyStats({
+      setStats({
         received: received.count ?? 0,
         completed: completed.count ?? 0,
         failed: failed.count ?? 0,
         current: current.data && current.data.length > 0 ? String(current.data[0].job_type) : null,
       });
     } catch (err) {
-      console.error("Becky status error:", err);
+      console.error(`${name} status error:`, err);
+    }
+  }
+
+  async function loadPanels() {
+    await Promise.all([
+      loadPanel(BECKY_NAME, setBecky, setBeckyStats),
+      loadPanel(PATTY_NAME, setPatty, setPattyStats),
+    ]);
+
+    const { count, error: countError } = await supabase
+      .from("desktop_jobs")
+      .select("id", { count: "exact", head: true })
+      .eq("job_type", "facebook_page_group_post")
+      .eq("status", "completed")
+      .gte("completed_at", startOfMalaysianDayIso());
+
+    if (!countError) {
+      setPattyToday(count ?? 0);
     }
   }
 
@@ -503,11 +537,11 @@ function App() {
       return;
     }
 
-    loadBecky();
+    loadPanels();
 
-    const beckyTimer = setInterval(loadBecky, 15000);
+    const panelTimer = setInterval(loadPanels, 15000);
 
-    return () => clearInterval(beckyTimer);
+    return () => clearInterval(panelTimer);
   }, [loggedIn]);
 
   useEffect(() => {
@@ -710,6 +744,9 @@ function App() {
 
   const beckyOnline =
     (becky?.status === "online" && becky.last_seen !== null && Date.now() - new Date(becky.last_seen).getTime() <= OFFLINE_AFTER_MS);
+
+  const pattyOnline =
+    (patty?.status === "online" && patty.last_seen !== null && Date.now() - new Date(patty.last_seen).getTime() <= OFFLINE_AFTER_MS);
 
   return (
     <main
@@ -929,7 +966,7 @@ function App() {
               color: "#94a3b8",
             }}
           >
-            Facebook posts today:{" "}
+            Profile posts today:{" "}
             <span
               style={{
                 color: postsToday >= DAILY_POST_LIMIT ? "#f87171" : "#e2e8f0",
@@ -1091,6 +1128,78 @@ function App() {
             Current job:{" "}
             <span style={{ color: beckyStats.current ? "#60a5fa" : "#64748b" }}>
               {beckyStats.current ?? "Waiting for jobs..."}
+            </span>
+          </div>
+        </div>
+
+        <div
+          style={{
+            marginTop: "20px",
+            background: "#0f172a",
+            borderRadius: "12px",
+            padding: "20px",
+          }}
+          data-testid="patty-card"
+        >
+          <div style={{ fontSize: "14px", color: "#94a3b8", marginBottom: "8px" }}>
+            Patty · posts to groups as your page
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "10px",
+              fontSize: "22px",
+              fontWeight: 600,
+              color: pattyOnline ? "#22c55e" : "#ef4444",
+            }}
+          >
+            <span
+              style={{
+                width: "12px",
+                height: "12px",
+                borderRadius: "50%",
+                background: pattyOnline ? "#22c55e" : "#ef4444",
+                display: "inline-block",
+                boxShadow: pattyOnline ? "0 0 10px rgba(34,197,94,0.6)" : "none",
+              }}
+            />
+            {pattyOnline ? "Online" : patty ? "Offline" : "Not set up yet"}
+          </div>
+
+          {patty && (
+            <div style={{ marginTop: "14px", fontSize: "13px", color: "#94a3b8" }}>
+              Last heartbeat:{" "}
+              <span style={{ color: "#e2e8f0" }}>
+                {patty.last_seen ? new Date(patty.last_seen).toLocaleTimeString() : "—"}
+              </span>
+            </div>
+          )}
+
+          {!patty && (
+            <div style={{ marginTop: "14px", fontSize: "13px", color: "#94a3b8" }}>
+              To set her up, run &quot;npm run patty:login&quot; in the mib-desktop folder, then restart the app.
+            </div>
+          )}
+
+          <div style={{ marginTop: "14px", fontSize: "13px", color: "#94a3b8" }}>
+            Jobs received: <span style={{ color: "#e2e8f0" }}>{pattyStats.received}</span>
+            {" · "}completed: <span style={{ color: "#22c55e" }}>{pattyStats.completed}</span>
+            {" · "}failed: <span style={{ color: "#f87171" }}>{pattyStats.failed}</span>
+          </div>
+
+          <div style={{ marginTop: "10px", fontSize: "13px", color: "#94a3b8" }}>
+            Page posts today:{" "}
+            <span style={{ color: pattyToday >= PATTY_DAILY_LIMIT ? "#f87171" : "#e2e8f0" }}>
+              {pattyToday} / {PATTY_DAILY_LIMIT}
+            </span>
+          </div>
+
+          <div style={{ marginTop: "10px", fontSize: "13px", color: "#94a3b8" }}>
+            Current job:{" "}
+            <span style={{ color: pattyStats.current ? "#60a5fa" : "#64748b" }}>
+              {pattyStats.current ?? "Waiting for jobs..."}
             </span>
           </div>
         </div>
