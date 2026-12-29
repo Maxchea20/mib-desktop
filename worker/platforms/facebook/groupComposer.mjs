@@ -4,6 +4,8 @@ const COMPOSER_FIND_TIMEOUT = 45000;
 // On a page with neither "Write something..." nor "Sell Something", try the Discussion tab after this long.
 const DISCUSSION_FALLBACK_MS = 10000;
 const POLL_INTERVAL_MS = 500;
+// Facebook ignores a click made before the page is ready. No post window after this long: click again.
+const CLICK_AGAIN_MS = 5000;
 
 function isCommentLikeEditor(
   ariaLabel,
@@ -53,13 +55,37 @@ async function isUsablePostEditor(
   return true;
 }
 
-async function findPostEditor(page) {
+async function findPostEditor(
+  page,
+  {
+    openTimeoutMs = COMPOSER_OPEN_TIMEOUT,
+    clickAgainMs = CLICK_AGAIN_MS,
+  } = {}
+) {
   const startTime = Date.now();
+  let lastClick = startTime;
 
   while (
     Date.now() - startTime <
-    COMPOSER_OPEN_TIMEOUT
+    openTimeoutMs
   ) {
+    // The first click can be lost while the page is still loading. Click again, but only
+    // while no window is open: a window that is still loading is left alone.
+    if (Date.now() - lastClick >= clickAgainMs) {
+      lastClick = Date.now();
+
+      if (!(await firstVisible(page.locator('[role="dialog"]')))) {
+        const box = await firstVisible(
+          page.getByText("Write something...", { exact: true })
+        );
+
+        if (box) {
+          console.log('The post window did not open. Clicking "Write something..." again...');
+          await box.click({ timeout: 5000 }).catch(() => {});
+        }
+      }
+    }
+
     // -----------------------------------------
     // 1. Exact Facebook Create Post editor
     // -----------------------------------------
@@ -317,7 +343,7 @@ export async function openGroupComposer(
   await writeSomething.click();
 
   console.log(
-    "Create post dialog opened."
+    'Clicked "Write something...". Waiting for the post window...'
   );
 
   // Give Facebook's modal/editor a moment
@@ -327,7 +353,7 @@ export async function openGroupComposer(
   );
 
   const editor =
-    await findPostEditor(page);
+    await findPostEditor(page, options);
 
   if (!editor) {
     console.log(

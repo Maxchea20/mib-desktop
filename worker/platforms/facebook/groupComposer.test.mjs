@@ -77,3 +77,23 @@ test("the whole step returns the post editor, not a comment box", async () => {
   assert.equal(await editor.getAttribute("id"), "post");
   await page.close();
 });
+
+const DIALOG = '<div role="dialog"><div contenteditable="true" role="textbox" id="post" style="height:20px"></div></div>';
+
+test("the first click is ignored (page not ready yet): clicks again and gets the post window", async () => {
+  const page = await open(TABS("Discussion") + BOX + `<div id="d"></div>`,
+    `window.n=0;document.getElementById("w").onclick=()=>{ if(++window.n===2) document.getElementById("d").innerHTML=${JSON.stringify(DIALOG)} }`);
+  const editor = await openGroupComposer(page, { ...fast, openTimeoutMs: 8000, clickAgainMs: 500 });
+  assert.equal(await editor.getAttribute("id"), "post");
+  assert.equal(await page.evaluate(() => window.n), 2);
+  await page.close();
+});
+
+test("a post window that is slow to load is waited for, not clicked again", async () => {
+  const page = await open(TABS("Discussion") + BOX + `<div id="d"></div>`,
+    `window.n=0;document.getElementById("w").onclick=()=>{ window.n++; const d=document.getElementById("d"); d.innerHTML='<div role="dialog">Loading</div>'; setTimeout(()=>{d.innerHTML=${JSON.stringify(DIALOG)}},3000) }`);
+  const editor = await openGroupComposer(page, { ...fast, openTimeoutMs: 8000, clickAgainMs: 500 });
+  assert.equal(await editor.getAttribute("id"), "post");
+  assert.equal(await page.evaluate(() => window.n), 1);
+  await page.close();
+});
