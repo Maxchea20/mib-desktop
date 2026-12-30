@@ -406,9 +406,13 @@ async function recordFinishedPost(job, result) {
       if (!rowId) return;
       const { error } = await supabase
         .from("facebook_posts")
-        .update({ status: "removed", removed_at: new Date().toISOString(), error: null })
+        .update(
+          result?.status === "kept"
+            ? { status: "posted", error: result.message } // it has likes or comments: still up
+            : { status: "removed", removed_at: new Date().toISOString(), error: null }
+        )
         .eq("id", rowId);
-      if (error) console.error("Could not mark the post as removed:", error.message);
+      if (error) console.error("Could not update the old post's record:", error.message);
       skipClaimsUntil = Date.now() + FB_REMOVE_PAUSE_MS;
     }
   } catch (recordError) {

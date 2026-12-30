@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { findPostMenu, openDeleteChoice } from "./deletePost.mjs";
+import { readEngagement } from "./postEngagement.mjs";
 
 // Pretend pages in a real browser. Nothing goes online and nothing real is deleted.
 let browser;
@@ -44,4 +45,11 @@ test("a menu that is slow to fill is waited for: a second click would close it",
     b.onclick=()=>{ n++; const o=b.getAttribute("aria-expanded")!=="true"; b.setAttribute("aria-expanded",o); m.innerHTML=""; if(o) setTimeout(()=>{ if(b.getAttribute("aria-expanded")==="true") m.innerHTML='<div role="menuitem">Delete post</div>' },2000); }; window.clicks=()=>n;</script>`);
   assert.ok(await openDeleteChoice(page, await findPostMenu(page, "222", { timeoutMs: 2000 }), { clickAgainMs: 300 }));
   assert.equal(await page.evaluate(() => window.clicks()), 1);
+});
+
+test("reads the likes and comments from the page itself, and says nothing when they are not there", async () => {
+  const data = (id, likes, comments) => `<script type="application/json">${JSON.stringify({ comet_ufi_summary_and_actions_renderer: { feedback: { subscription_target_id: id, adaptive_ufi_action_renderers: [{ feedback: { reaction_count: { count: likes } } }, { feedback: { comment_rendering_instance: { comments: { total_count: comments } } } }] } } })}</script>`;
+  const page = await open(data("111", 9, 9) + data("222", 5, 0));
+  assert.deepEqual(await readEngagement(page, "222", { timeoutMs: 2000 }), { likes: 5, comments: 0 });
+  assert.equal(await readEngagement(page, "333", { timeoutMs: 800 }), null);
 });

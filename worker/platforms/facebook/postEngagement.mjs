@@ -1,0 +1,62 @@
+/*
+|--------------------------------------------------------------------------
+| LIKES AND COMMENTS OF ONE POST (unit-tested)
+|--------------------------------------------------------------------------
+|
+| An old post is only deleted when it is completely empty: no likes (or other reactions) and no comments.
+| Facebook puts the exact numbers in the page's own data, together with the post's number, so the numbers of
+| other posts on the same page are never mistaken for this one's. When they cannot be read, the post is kept.
+|
+*/
+
+/** { likes, comments } of this post from the page's data (JSON texts), or null when either number is missing. */
+export function engagementIn(texts, postId) {
+  let likes = null;
+  let comments = null;
+  const most = (known, value) => (Number.isFinite(value) ? Math.max(known ?? 0, value) : known);
+
+  const walk = (node) => {
+    if (!node || typeof node !== "object") return;
+    const feedback = node.comet_ufi_summary_and_actions_renderer?.feedback;
+    if (feedback && String(feedback.subscription_target_id) === String(postId)) {
+      for (const action of feedback.adaptive_ufi_action_renderers ?? []) {
+        likes = most(likes, action?.feedback?.reaction_count?.count);
+        comments = most(comments, action?.feedback?.comment_rendering_instance?.comments?.total_count);
+      }
+    }
+    for (const child of Object.values(node)) walk(child);
+  };
+
+  for (const text of texts ?? []) {
+    try {
+      walk(JSON.parse(text));
+    } catch {
+      // not data we can read
+    }
+  }
+  return likes === null || comments === null ? null : { likes, comments };
+}
+
+/** Waits for the numbers of this post on the open page. Null when they do not come. */
+export async function readEngagement(page, postId, { timeoutMs = 30000 } = {}) {
+  if (!postId) return null;
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const texts = await page
+      .evaluate(() => [...document.querySelectorAll('script[type="application/json"]')].map((s) => s.textContent ?? "").filter((t) => t.includes("reaction_count")))
+      .catch(() => []);
+    const found = engagementIn(texts, postId);
+    if (found) return found;
+    await page.waitForTimeout(1000);
+  }
+  return null;
+}
+
+const many = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** Why the post stays up, or null when it is empty. MIB recognises the "Kept:" at the start (mib-v1/src/lib/oldPosts.ts). */
+export function keepReason({ likes, comments }) {
+  if (likes === 0 && comments === 0) return null;
+  const parts = [likes > 0 && many(likes, "like"), comments > 0 && many(comments, "comment")].filter(Boolean);
+  return `Kept: it has ${parts.join(" and ")}, so it was not deleted.`;
+}

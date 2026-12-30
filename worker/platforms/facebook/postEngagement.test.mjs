@@ -1,0 +1,53 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { engagementIn, keepReason, readEngagement } from "./postEngagement.mjs";
+
+// The same shape as Facebook's page data (30 Dec 2026).
+const story = (id, likes, comments) => ({
+  post_id: id,
+  feedback_target_with_context: {
+    comet_ufi_summary_and_actions_renderer: {
+      feedback: {
+        subscription_target_id: id,
+        adaptive_ufi_action_renderers: [
+          { __typename: "UFIStoryReactActionRenderer", feedback: { reaction_count: { count: likes } } },
+          { __typename: "UFICommentActionRenderer", feedback: { comment_rendering_instance: { comments: { total_count: comments } } } },
+        ],
+      },
+    },
+  },
+});
+const page = (...stories) => [JSON.stringify({ require: [[{ data: stories }]] })];
+
+test("reads this post's own numbers, never another post's", () => {
+  const texts = page(story("111", 3, 2), story("222", 0, 0), story("333", 4200, 170));
+  assert.deepEqual(engagementIn(texts, "111"), { likes: 3, comments: 2 });
+  assert.deepEqual(engagementIn(texts, "222"), { likes: 0, comments: 0 });
+  assert.equal(engagementIn(texts, "444"), null);
+});
+
+test("a missing number is unknown, never zero", () => {
+  assert.equal(engagementIn(page(story("1", undefined, 0)), "1"), null);
+  assert.equal(engagementIn(page(story("1", 0, undefined)), "1"), null);
+  assert.equal(engagementIn(["not json", "{}"], "1"), null);
+  assert.equal(engagementIn([], "1"), null);
+});
+
+test("when the page has the post twice, the higher number counts", () => {
+  assert.deepEqual(engagementIn([...page(story("1", 0, 0)), ...page(story("1", 1, 0))], "1"), { likes: 1, comments: 0 });
+});
+
+test("only a completely empty post may go", () => {
+  assert.equal(keepReason({ likes: 0, comments: 0 }), null);
+  assert.equal(keepReason({ likes: 1, comments: 0 }), "Kept: it has 1 like, so it was not deleted.");
+  assert.equal(keepReason({ likes: 0, comments: 2 }), "Kept: it has 2 comments, so it was not deleted.");
+  assert.equal(keepReason({ likes: 3, comments: 1 }), "Kept: it has 3 likes and 1 comment, so it was not deleted.");
+});
+
+test("waits for the numbers, and gives null when they never come", async () => {
+  let calls = 0;
+  const slow = { evaluate: async () => (++calls < 3 ? [] : page(story("1", 0, 0))), waitForTimeout: async () => {} };
+  assert.deepEqual(await readEngagement(slow, "1", { timeoutMs: 1000 }), { likes: 0, comments: 0 });
+  const never = { evaluate: async () => { throw new Error("closed"); }, waitForTimeout: () => new Promise((r) => setTimeout(r, 5)) };
+  assert.equal(await readEngagement(never, "1", { timeoutMs: 20 }), null);
+});

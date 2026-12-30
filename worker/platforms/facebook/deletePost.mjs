@@ -1,6 +1,7 @@
 import { getFacebookBrowserPage, getPattyBrowserPage } from "./browser.mjs";
 import { assertActingAsPage, assertActingAsProfile, switchToPage } from "./actingAs.mjs";
 import { waitForFacebookLogin } from "./login.mjs";
+import { keepReason, readEngagement } from "./postEngagement.mjs";
 import { isDeletablePostLink, looksDeleted, postIdOf } from "./postLink.mjs";
 
 /*
@@ -9,7 +10,7 @@ import { isDeletablePostLink, looksDeleted, postIdOf } from "./postLink.mjs";
 |--------------------------------------------------------------------------
 |
 | MIB sends this job (facebook_delete_post) only after you tick the post and press Delete.
-| It opens the saved post link, opens the post's "..." menu, chooses Delete (or Move to
+| It opens the saved post link and reads its likes and comments: a post with any is kept. Then it opens the post's "..." menu, chooses Delete (or Move to
 | trash), confirms, then checks the post is really gone. If any step cannot be done, the job
 | fails with a plain message and nothing else is touched. It only ever opens a group post link.
 |
@@ -113,6 +114,17 @@ export async function handleFacebookDeletePost(job, { asPage = false } = {}) {
   if (looksDeleted(before)) {
     console.log("Post is already gone on Facebook.");
     return { success: true, status: "removed", message: "The post was already gone from Facebook.", post_url: postUrl, already_gone: true };
+  }
+
+  // Only a completely empty post is deleted. When the numbers cannot be read, it stays.
+  const engagement = await readEngagement(page, postIdOf(postUrl));
+  if (!engagement) {
+    throw new Error("Could not read this post's likes and comments, so it was not deleted.");
+  }
+  const kept = keepReason(engagement);
+  if (kept) {
+    console.log(kept);
+    return { success: true, status: "kept", message: kept, post_url: postUrl, ...engagement };
   }
 
   const menuButton = await findPostMenu(page, postIdOf(postUrl));
