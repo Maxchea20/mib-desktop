@@ -24,6 +24,11 @@ const LOGIN_WAIT_MS = 180_000;
 const LOAD_MIN_MS = Math.max(15, Number(process.env.INTAKE_LOAD_SECONDS) || 60) * 1000;
 const SETTLE_MS = 8_000;
 const MAX_PHOTOS = 20;
+// How long Becky waits for a photo to appear in the viewer. The first one is the slowest: the whole page has to load.
+const FIRST_PHOTO_MS = 45_000;
+const NEXT_PHOTO_MS = 20_000;
+const FULL_SIZE_MS = 12_000;
+const VIEWER_TRIES = 4;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const ARTICLE = '[role="article"]';
@@ -163,6 +168,92 @@ async function visiblePhotos(page) {
   return imgs.filter((p) => isPostPhoto(p.src, p.w, p.h));
 }
 
+/** The photo links inside the post, each with the name of the picture it shows, so a missed photo can be opened by itself. */
+async function photoLinks(page) {
+  const found = await postRegion(page);
+  if (!found) return [];
+  const links = await found.region
+    .locator('a[href*="/photo"]')
+    .evaluateAll((list) => list.map((a) => ({ href: a.href, src: a.querySelector("img")?.currentSrc || a.querySelector("img")?.src || "" })))
+    .catch(() => []);
+  return links.filter((l) => l.src).map((l) => ({ href: l.href, key: photoKey(l.src) }));
+}
+
+/**
+ * The size of the picture Facebook is giving ("ctp=s590x590") and the biggest it has ("cstp=mx2048x1152"), read from
+ * the address. Null for a part that is not in the address.
+ */
+export function facebookSizes(src) {
+  try {
+    const q = new URL(src).searchParams;
+    const read = (v) => {
+      const m = /(\d{2,5})x(\d{2,5})/.exec(v ?? "");
+      return m ? Math.max(Number(m[1]), Number(m[2])) : null;
+    };
+    return { given: read(q.get("ctp")), max: read(q.get("cstp")) };
+  } catch {
+    return { given: null, max: null };
+  }
+}
+
+/** True when Facebook has a clearly bigger copy than this one (the small preview shown inside a post). */
+export function isSmallCopy(src, width = 0, height = 0) {
+  const { given, max } = facebookSizes(src);
+  const have = Math.max(width, height) || given;
+  if (!max || !have) return false;
+  return have < Math.min(max, 1600) * 0.9;
+}
+
+/** A photo so small it is only a preview (590 px in a post), while Facebook has a bigger one. 960 px is good enough. */
+export const isPreview = (src) => isSmallCopy(src) && (facebookSizes(src).given ?? 0) < 900;
+
+/** The photos on a sale page: the numbered row ("View photo 3"), or the one big picture. Never the ads and other listings, which are links. */
+export function salePhotos(imgs) {
+  const good = imgs.filter((i) => isPostPhoto(i.src, i.w, i.h) && !i.inLink);
+  const numbered = good.filter((i) => /\d+\s*$/.test(i.label ?? ""));
+  return mergePhotos((numbered.length > 0 ? numbered : good.slice(0, 1)).map((i) => i.src), []);
+}
+
+/**
+ * A post in a Buy and Sell group is a sale post: its photos do not open in the photo viewer but on a sale page
+ * (/commerce/listing/... or /marketplace/item/...), which shows all of them. Returns [] for a normal post.
+ */
+async function salePagePhotos(page, log) {
+  const found = await postRegion(page);
+  if (!found) return [];
+  const href = await found.region
+    .locator('a[href*="/commerce/listing/"], a[href*="/marketplace/item/"]')
+    .evaluateAll((list) => list.find((a) => a.querySelector("img"))?.href ?? null)
+    .catch(() => null);
+  if (!href) return [];
+  try {
+    await page.goto(href, { waitUntil: "domcontentloaded" });
+    let best = [];
+    let since = Date.now();
+    const deadline = Date.now() + FIRST_PHOTO_MS;
+    // the row of photos fills in bit by bit: stop when it has not grown for a few seconds
+    while (Date.now() < deadline && (best.length === 0 || Date.now() - since < 6000)) {
+      await sleep(1000);
+      const imgs = await page
+        .locator("img")
+        .evaluateAll((list) =>
+          list.map((i) => ({ src: i.currentSrc || i.src, w: i.naturalWidth, h: i.naturalHeight, inLink: Boolean(i.closest("a")), label: i.closest('[role="button"]')?.getAttribute("aria-label") ?? "" })),
+        )
+        .catch(() => []);
+      const now = salePhotos(imgs);
+      if (now.length > best.length) {
+        best = now;
+        since = Date.now();
+      }
+    }
+    log.log(`Becky: this is a sale post, its sale page gave ${best.length} photo(s).`);
+    return best;
+  } catch (e) {
+    log.log("Becky: the sale page could not be opened:", e instanceof Error ? e.message.split("\n")[0] : e);
+    return [];
+  }
+}
+
 /** The address of the first photo of the post (never a photo from the page behind a pop-up). */
 async function firstPhotoHref(page) {
   const found = await postRegion(page);
@@ -227,9 +318,9 @@ async function currentBigPhoto(page) {
  * to really appear (they load slowly), and stops when the photos come back round to the first one, when no new
  * photo appears, or if the viewer ever leaves the post's photo set. Returns the photo addresses in order.
  */
-async function walkPhotoViewer(page, log) {
+async function walkPhotoViewer(page, log, startHref) {
   const out = [];
-  const href = await firstPhotoHref(page);
+  const href = startHref ?? (await firstPhotoHref(page));
   if (!href) {
     log.log("Becky: no photo link found to open the viewer.");
     return out;
@@ -240,7 +331,7 @@ async function walkPhotoViewer(page, log) {
     // so Becky can never wander into somebody's other photos.
     const photoSet = first.searchParams.get("set");
     await page.goto(first.toString(), { waitUntil: "domcontentloaded" });
-    await sleep(6000);
+    await sleep(4000);
     const seen = new Set();
     let previous = null;
     for (let step = 0; step < MAX_PHOTOS; step++) {
@@ -251,7 +342,7 @@ async function walkPhotoViewer(page, log) {
       }
       // wait until a photo different from the last one is on screen (the next photo can take several seconds)
       let big = null;
-      const deadline = Date.now() + (step === 0 ? 15_000 : 10_000);
+      const deadline = Date.now() + (step === 0 ? FIRST_PHOTO_MS : NEXT_PHOTO_MS);
       while (Date.now() < deadline) {
         const now = await currentBigPhoto(page);
         if (now && photoKey(now.src) !== previous) {
@@ -263,6 +354,13 @@ async function walkPhotoViewer(page, log) {
       if (!big) break; // no new photo appeared: that was the last one
       const key = photoKey(big.src);
       if (seen.has(key)) break; // back at the first photo: that was all of them
+      // a small preview can show first, while the full photo is still loading: wait for the full one
+      const fullBy = Date.now() + FULL_SIZE_MS;
+      while (isSmallCopy(big.src, big.w, big.h) && Date.now() < fullBy) {
+        await sleep(700);
+        const now = await currentBigPhoto(page);
+        if (now && photoKey(now.src) === key) big = now;
+      }
       seen.add(key);
       out.push(big.src);
       previous = key;
@@ -294,6 +392,31 @@ export function mergePhotos(viewer, grid, max = MAX_PHOTOS) {
     if (out.length >= max) break;
   }
   return out;
+}
+
+/**
+ * Every photo of the post in full size. The viewer is walked from the first photo; if any photo of the post was missed
+ * (a slow connection), the viewer is opened again at that photo, up to VIEWER_TRIES times in all.
+ */
+export async function collectFullPhotos({ links, walk, tries = VIEWER_TRIES }) {
+  const got = new Map();
+  const opened = new Set();
+  let start = links[0]?.href;
+  for (let i = 0; i < tries; i++) {
+    if (start) opened.add(start);
+    for (const src of await walk(start)) {
+      const key = photoKey(src);
+      // a full-size copy replaces a small one of the same photo
+      if (!got.has(key) || (isSmallCopy(got.get(key)) && !isSmallCopy(src))) got.set(key, src);
+    }
+    const missed = links.find((l) => !opened.has(l.href) && (!got.has(l.key) || isSmallCopy(got.get(l.key))));
+    if (!missed) break;
+    start = missed.href;
+  }
+  // the post's own order first, then the photos behind "+6"
+  const ordered = [...new Set(links.map((l) => l.key))].filter((k) => got.has(k));
+  const rest = [...got.keys()].filter((k) => !ordered.includes(k));
+  return [...ordered, ...rest].map((k) => got.get(k));
 }
 
 /**
@@ -381,11 +504,15 @@ export async function captureFacebookPost(url, { profileDir, log = console }) {
       }
     }
     const postImages = await imageReport(page).catch(() => ""); // read before the viewer changes the page
-    const viewer = await walkPhotoViewer(page, log);
+    const links = await photoLinks(page); // read before the viewer changes the page
+    const sale = links.length === 0 ? await salePagePhotos(page, log) : [];
+    const viewer = sale.length > 0 ? sale : await collectFullPhotos({ links, walk: (href) => walkPhotoViewer(page, log, href) });
     const srcs = mergePhotos(viewer, grid);
     const expected = grid.length + hiddenPhotoCount(text);
     log.log(`Becky: the post grid shows ${grid.length} photo(s), the viewer gave ${viewer.length}, ${srcs.length} to download${expected > grid.length ? ` (the post has about ${expected})` : ""}.`);
     if (expected > srcs.length) notes.push(`The post has about ${expected} photos, but only ${srcs.length} could be found.`);
+    const small = srcs.filter(isPreview).length;
+    if (small > 0) notes.push(`${small} photo${small === 1 ? " is" : "s are"} only a small preview, because the full size did not load. Please run this link again or replace ${small === 1 ? "it" : "them"}.`);
     if (srcs.length === 0) {
       const viewerImages = await imageReport(page, true).catch(() => "");
       const report = `In the post: ${postImages} On the photo viewer page: ${viewerImages}`;
@@ -411,4 +538,4 @@ export async function captureFacebookPost(url, { profileDir, log = console }) {
 }
 
 // For tests of the page-reading steps only.
-export const _internals = { readPostText, visiblePhotos, postDialog, describePage, firstPhotoHref, walkPhotoViewer, pickPostRegion, postRegion };
+export const _internals = { readPostText, visiblePhotos, postDialog, describePage, firstPhotoHref, photoLinks, walkPhotoViewer, pickPostRegion, postRegion };

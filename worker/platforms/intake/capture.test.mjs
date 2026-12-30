@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { hiddenPhotoCount, mergePhotos, chooseCandidate, PROPERTY_WORDS, PANEL_TEXT } from "./capture.mjs";
+import { hiddenPhotoCount, mergePhotos, chooseCandidate, collectFullPhotos, facebookSizes, isPreview, isSmallCopy, salePhotos, PROPERTY_WORDS, PANEL_TEXT } from "./capture.mjs";
 
 test("'+6' on the last picture of the grid is read as 6 hidden photos, a phone number is not", () => {
   assert.equal(hiddenPhotoCount("Selling price RM350k\n+6\n#OwnerWelcomeToList"), 6);
@@ -77,4 +77,48 @@ test("a long chat panel is never chosen over the real post, even when it has mor
 
 test("if only a panel exists, it is returned so the failure can say what was on the page", () => {
   assert.equal(chooseCandidate([C("dialog", CHAT_REAL)]).kind, "dialog");
+});
+
+const FB = (name, given, max = "2048x1152") => U(`${name}_n.jpg?stp=dst-jpg_tt6&cstp=mx${max}&ctp=s${given}`);
+
+test("a small preview is told apart from the full photo", () => {
+  assert.deepEqual(facebookSizes(FB("1", "590x590")), { given: 590, max: 2048 });
+  assert.ok(isSmallCopy(FB("1", "590x590"), 590, 332));
+  assert.ok(isSmallCopy(FB("1", "590x590")));
+  assert.ok(!isSmallCopy(FB("1", "2048x1152"), 2048, 1152));
+  // the biggest Facebook has is itself small: nothing better exists
+  assert.ok(!isSmallCopy(FB("1", "1080x810", "1080x810"), 1080, 810));
+  // an address without sizes is not called small
+  assert.ok(!isSmallCopy(U("1_n.jpg"), 500, 400));
+  assert.ok(!isSmallCopy("not an address"));
+});
+
+test("960 px is good enough, 590 px is called a preview", () => {
+  assert.ok(isPreview(FB("1", "590x590")));
+  assert.ok(!isPreview(FB("1", "960x960", "1280x960")));
+  assert.ok(!isPreview(FB("1", "590x443", "590x443")));
+});
+
+test("a sale page gives its own numbered photos once each, not the other listings", () => {
+  const img = (n, label, inLink = false) => ({ src: FB(n, "960x960"), w: 960, h: 720, label, inLink });
+  assert.deepEqual(salePhotos([img("1", ""), img("1", "View photo 1"), img("2", "View photo 2"), img("9", "", true)]), [FB("1", "960x960"), FB("2", "960x960")]);
+  assert.deepEqual(salePhotos([img("9", "", true), img("1", "")]), [FB("1", "960x960")]);
+  assert.deepEqual(salePhotos([]), []);
+});
+
+test("a photo the viewer missed is opened by itself, and the full copy wins", async () => {
+  const links = ["1", "2", "3"].map((n) => ({ href: `h${n}`, key: `${n}_n.jpg` }));
+  const asked = [];
+  const pages = { h1: [], h2: [FB("2", "2048x1152"), FB("3", "590x590"), FB("4", "2048x1152")], h3: [FB("3", "2048x1152")] };
+  const got = await collectFullPhotos({ links, tries: 4, walk: async (h) => (asked.push(h), pages[h]) });
+  assert.deepEqual(asked, ["h1", "h2", "h3"]);
+  assert.deepEqual(got, [FB("2", "2048x1152"), FB("3", "2048x1152"), FB("4", "2048x1152")]);
+});
+
+test("when the first walk gives everything the viewer is opened once", async () => {
+  let n = 0;
+  const got = await collectFullPhotos({ links: [{ href: "h1", key: "1_n.jpg" }], walk: async () => (n++, [FB("1", "2048x1152"), FB("2", "2048x1152")]) });
+  assert.equal(n, 1);
+  assert.equal(got.length, 2);
+  assert.deepEqual(await collectFullPhotos({ links: [], walk: async () => [] }), []);
 });
