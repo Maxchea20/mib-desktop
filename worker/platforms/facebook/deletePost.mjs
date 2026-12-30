@@ -116,7 +116,7 @@ export async function handleFacebookDeletePost(job, { asPage = false } = {}) {
     return { success: true, status: "removed", message: "The post was already gone from Facebook.", post_url: postUrl, already_gone: true };
   }
 
-  // Only a completely empty post is deleted. When the numbers cannot be read, it stays.
+  // Only a post with no comments and no likes from other people is deleted. When the numbers cannot be read, it stays.
   const engagement = await readEngagement(page, postIdOf(postUrl));
   if (!engagement) {
     throw new Error("Could not read this post's likes and comments, so it was not deleted.");

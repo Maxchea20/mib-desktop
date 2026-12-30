@@ -3,14 +3,14 @@ import assert from "node:assert/strict";
 import { engagementIn, keepReason, readEngagement } from "./postEngagement.mjs";
 
 // The same shape as Facebook's page data (30 Dec 2026).
-const story = (id, likes, comments) => ({
+const story = (id, likes, comments, mine = null) => ({
   post_id: id,
   feedback_target_with_context: {
     comet_ufi_summary_and_actions_renderer: {
       feedback: {
         subscription_target_id: id,
         adaptive_ufi_action_renderers: [
-          { __typename: "UFIStoryReactActionRenderer", feedback: { reaction_count: { count: likes } } },
+          { __typename: "UFIStoryReactActionRenderer", feedback: { viewer_feedback_reaction_info: mine, reaction_count: { count: likes } } },
           { __typename: "UFICommentActionRenderer", feedback: { comment_rendering_instance: { comments: { total_count: comments } } } },
         ],
       },
@@ -24,6 +24,17 @@ test("reads this post's own numbers, never another post's", () => {
   assert.deepEqual(engagementIn(texts, "111"), { likes: 3, comments: 2 });
   assert.deepEqual(engagementIn(texts, "222"), { likes: 0, comments: 0 });
   assert.equal(engagementIn(texts, "444"), null);
+});
+
+test("your own like is not counted, other people's likes are", () => {
+  const like = { id: "1635855486666999" };
+  assert.deepEqual(engagementIn(page(story("1", 1, 0, like)), "1"), { likes: 0, comments: 0 });
+  assert.deepEqual(engagementIn(page(story("1", 2, 0, like)), "1"), { likes: 1, comments: 0 });
+  assert.deepEqual(engagementIn(page(story("1", 1, 3, like)), "1"), { likes: 0, comments: 3 });
+  assert.deepEqual(engagementIn(page(story("1", 1, 0)), "1"), { likes: 1, comments: 0 });
+  for (const none of [undefined, null]) assert.equal(engagementIn(page(story("1", none, 0, like)), "1"), null);
+  // your like on another post on the page changes nothing here
+  assert.deepEqual(engagementIn(page(story("1", 1, 0), story("2", 1, 0, like)), "1"), { likes: 1, comments: 0 });
 });
 
 test("a missing number is unknown, never zero", () => {

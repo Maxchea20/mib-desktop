@@ -3,13 +3,14 @@
 | LIKES AND COMMENTS OF ONE POST (unit-tested)
 |--------------------------------------------------------------------------
 |
-| An old post is only deleted when it is completely empty: no likes (or other reactions) and no comments.
+| An old post is only deleted when it is empty: no likes (or other reactions) from other people, and no comments.
+| Your own like is not counted: beside the count, Facebook says whether the account that is looking reacted to the post.
 | Facebook puts the exact numbers in the page's own data, together with the post's number, so the numbers of
 | other posts on the same page are never mistaken for this one's. When they cannot be read, the post is kept.
 |
 */
 
-/** { likes, comments } of this post from the page's data (JSON texts), or null when either number is missing. */
+/** { likes, comments } of this post, without your own like, from the page's data (JSON texts), or null when either number is missing. */
 export function engagementIn(texts, postId) {
   let likes = null;
   let comments = null;
@@ -20,7 +21,9 @@ export function engagementIn(texts, postId) {
     const feedback = node.comet_ufi_summary_and_actions_renderer?.feedback;
     if (feedback && String(feedback.subscription_target_id) === String(postId)) {
       for (const action of feedback.adaptive_ufi_action_renderers ?? []) {
-        likes = most(likes, action?.feedback?.reaction_count?.count);
+        const own = action?.feedback?.viewer_feedback_reaction_info ? 1 : 0;
+        const count = action?.feedback?.reaction_count?.count;
+        likes = most(likes, Number.isFinite(count) ? Math.max(0, count - own) : null);
         comments = most(comments, action?.feedback?.comment_rendering_instance?.comments?.total_count);
       }
     }
