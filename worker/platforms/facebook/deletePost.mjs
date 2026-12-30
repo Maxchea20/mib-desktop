@@ -121,6 +121,7 @@ export async function handleFacebookDeletePost(job, { asPage = false } = {}) {
   if (!engagement) {
     throw new Error("Could not read this post's likes and comments, so it was not deleted.");
   }
+  if (engagement.pending) console.log("This post is still waiting for the group admin's approval, so nobody else has seen it.");
   const kept = keepReason(engagement);
   if (kept) {
     console.log(kept);

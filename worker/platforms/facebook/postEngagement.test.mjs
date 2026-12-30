@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { engagementIn, keepReason, readEngagement } from "./postEngagement.mjs";
+import { engagementIn, isPendingIn, keepReason, readEngagement } from "./postEngagement.mjs";
 
 // The same shape as Facebook's page data (30 Dec 2026).
 const story = (id, likes, comments, mine = null) => ({
@@ -53,6 +53,29 @@ test("only a completely empty post may go", () => {
   assert.equal(keepReason({ likes: 1, comments: 0 }), "Kept: it has 1 like, so it was not deleted.");
   assert.equal(keepReason({ likes: 0, comments: 2 }), "Kept: it has 2 comments, so it was not deleted.");
   assert.equal(keepReason({ likes: 3, comments: 1 }), "Kept: it has 3 likes and 1 comment, so it was not deleted.");
+});
+
+// A post the admin has not approved yet (31 Dec 2026): only a Send button, and this mark in its own data.
+const pendingStory = (id) => ({
+  post_id: id,
+  comet_sections: { outer_footer: { __typename: "CometFeedStoryPendingParticipationPostOuterFooterStrategy" } },
+  feedback_target_with_context: {
+    comet_ufi_summary_and_actions_renderer: { feedback: { subscription_target_id: id, adaptive_ufi_action_renderers: [{ __typename: "XFBUFIAdaptiveSendActionRenderer", feedback: {} }] } },
+  },
+});
+
+test("a post waiting for approval is recognised, only by its own mark", async () => {
+  assert.equal(isPendingIn(page(pendingStory("1")), "1"), true);
+  assert.equal(isPendingIn(page(pendingStory("1"), story("2", 0, 0)), "2"), false);
+  assert.equal(isPendingIn(page(story("1", 0, 0)), "1"), false);
+  assert.equal(isPendingIn([JSON.stringify({ __typename: "CometFeedStoryPendingParticipationPostOuterFooterStrategy" })], "1"), false);
+  assert.equal(isPendingIn(["not json"], "1"), false);
+
+  const open = (...stories) => ({ evaluate: async () => page(...stories), waitForTimeout: () => new Promise((r) => setTimeout(r, 5)) });
+  assert.deepEqual(await readEngagement(open(pendingStory("1")), "1"), { likes: 0, comments: 0, pending: true });
+  assert.equal(await readEngagement(open(pendingStory("2")), "1", { timeoutMs: 20 }), null);
+  // real numbers always win over the mark
+  assert.deepEqual(await readEngagement(open(pendingStory("1"), story("1", 2, 0)), "1"), { likes: 2, comments: 0 });
 });
 
 test("waits for the numbers, and gives null when they never come", async () => {

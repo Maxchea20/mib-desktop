@@ -40,16 +40,39 @@ export function engagementIn(texts, postId) {
   return likes === null || comments === null ? null : { likes, comments };
 }
 
-/** Waits for the numbers of this post on the open page. Null when they do not come. */
+/**
+ * True when Facebook marks this post as waiting for the group admin's approval. Nobody else can see such a post,
+ * so it has no like or comment buttons and no numbers. The mark must sit inside this post's own data.
+ */
+export function isPendingIn(texts, postId) {
+  let pending = false;
+  const walk = (node, owner) => {
+    if (pending || !node || typeof node !== "object") return;
+    const mine = node.post_id ? String(node.post_id) : owner;
+    if (mine === String(postId) && /^Comet\w*Story\w*PendingParticipation/.test(node.__typename ?? "")) pending = true;
+    for (const child of Object.values(node)) walk(child, mine);
+  };
+  for (const text of texts ?? []) {
+    try {
+      walk(JSON.parse(text), null);
+    } catch {
+      // not data we can read
+    }
+  }
+  return pending;
+}
+
+/** Waits for the numbers of this post on the open page. Null when they do not come. A post still waiting for approval is { likes: 0, comments: 0, pending: true }. */
 export async function readEngagement(page, postId, { timeoutMs = 30000 } = {}) {
   if (!postId) return null;
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const texts = await page
-      .evaluate(() => [...document.querySelectorAll('script[type="application/json"]')].map((s) => s.textContent ?? "").filter((t) => t.includes("reaction_count")))
+      .evaluate(() => [...document.querySelectorAll('script[type="application/json"]')].map((s) => s.textContent ?? "").filter((t) => t.includes("reaction_count") || t.includes("PendingParticipation")))
       .catch(() => []);
     const found = engagementIn(texts, postId);
     if (found) return found;
+    if (isPendingIn(texts, postId)) return { likes: 0, comments: 0, pending: true };
     await page.waitForTimeout(1000);
   }
   return null;
