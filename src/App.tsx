@@ -2,12 +2,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import { supabase } from "./lib/supabase";
 
-// Woody (posting) drives this window and its watchdog. Becky (listing intake) runs in the same app and has her own card below.
+// Woody (posting) drives this window and its watchdog. Becky (listing intake, iProperty) runs in the same app and has her own card below.
 const WORKER_NAME = "Woody";
 const BECKY_NAME = "Becky";
-// Patty posts to groups as the page. She has her own browser, card and daily limit (same default as the worker: MIB_PAGE_DAILY_POST_LIMIT, 10).
+// Patty posts to groups as the page. She has her own browser and card, and no daily limit.
 const PATTY_NAME = "Patty";
-const PATTY_DAILY_LIMIT = 10;
 
 // Online means the worker said so AND its heartbeat is recent (it beats every 30 seconds).
 const OFFLINE_AFTER_MS = 90_000;
@@ -163,6 +162,8 @@ function App() {
   // Used by the watchdog below.
   const currentJobRef = useRef<JobRecord | null>(null);
   const lastRestartRef = useRef(0);
+  // The app refreshed its login: restart the worker once Woody, Becky and Patty are all between jobs.
+  const restartWantedRef = useRef(false);
 
   useEffect(() => {
     currentJobRef.current = currentJob;
@@ -174,6 +175,19 @@ function App() {
   | the app's current session: when the worker stops sending heartbeats,
   | and after the app refreshes its own token (only when no job is running).
   */
+  // One process runs all the workers, so a restart must not cut off Becky's or Patty's job either.
+  // Jobs left on "processing" from long ago do not count. If this cannot be read, say busy: wait.
+  async function anyWorkerBusy() {
+    const { data, error: busyError } = await supabase
+      .from("desktop_jobs")
+      .select("id")
+      .eq("status", "processing")
+      .gte("started_at", new Date(Date.now() - 30 * 60_000).toISOString())
+      .limit(1);
+
+    return Boolean(busyError) || (data?.length ?? 0) > 0;
+  }
+
   async function restartWorker(reason: string) {
     const now = Date.now();
 
@@ -182,6 +196,7 @@ function App() {
     }
 
     lastRestartRef.current = now;
+    restartWantedRef.current = false;
 
     console.log("Restarting worker:", reason);
 
@@ -616,6 +631,14 @@ function App() {
           await restartWorker(
             "no heartbeat for 90 seconds"
           );
+        } else if (
+          restartWantedRef.current &&
+          !(await anyWorkerBusy()) &&
+          !stopped
+        ) {
+          await restartWorker(
+            "app session refreshed"
+          );
         }
 
         await loadStatistics(
@@ -628,13 +651,9 @@ function App() {
     const { data: authListener } =
       supabase.auth.onAuthStateChange(
         (event) => {
-          if (
-            event === "TOKEN_REFRESHED" &&
-            !currentJobRef.current
-          ) {
-            restartWorker(
-              "app session refreshed"
-            );
+          // Only noted here; the 10-second check above does it when nobody is in the middle of a job.
+          if (event === "TOKEN_REFRESHED") {
+            restartWantedRef.current = true;
           }
         }
       );
@@ -1077,7 +1096,7 @@ function App() {
           data-testid="becky-card"
         >
           <div style={{ fontSize: "14px", color: "#94a3b8", marginBottom: "8px" }}>
-            Becky · listing intake worker
+            Becky · listing intake and iProperty worker
           </div>
 
           <div
@@ -1191,9 +1210,7 @@ function App() {
 
           <div style={{ marginTop: "10px", fontSize: "13px", color: "#94a3b8" }}>
             Page posts today:{" "}
-            <span style={{ color: pattyToday >= PATTY_DAILY_LIMIT ? "#f87171" : "#e2e8f0" }}>
-              {pattyToday} / {PATTY_DAILY_LIMIT}
-            </span>
+            <span style={{ color: "#e2e8f0" }}>{pattyToday}</span>
           </div>
 
           <div style={{ marginTop: "10px", fontSize: "13px", color: "#94a3b8" }}>

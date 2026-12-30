@@ -8,7 +8,7 @@
 | the limit (250 by default), says so clearly. It only WARNS: the post still goes ahead.
 |
 |   MIB_DAILY_POST_LIMIT=250        Woody's posts as your profile (0 turns the stop off)
-|   MIB_PAGE_DAILY_POST_LIMIT=10    Patty's posts as your page, counted separately
+|   MIB_PAGE_DAILY_POST_LIMIT=0     Patty's posts as your page, counted separately (no limit unless you set one)
 |
 | "Today" is the Malaysian day (UTC+8), so it resets at midnight in Ipoh.
 |
@@ -24,8 +24,8 @@ export function dailyPostLimit(env = process.env) {
   return Number.isFinite(n) && n >= 0 ? Math.floor(n) : DEFAULT_DAILY_POST_LIMIT;
 }
 
-/** Patty's own limit: a careful start for a page that has not posted much. MIB_PAGE_DAILY_POST_LIMIT changes it (0 = off). */
-export const DEFAULT_PAGE_DAILY_POST_LIMIT = 10;
+/** Patty has no daily limit (0 = off). Set MIB_PAGE_DAILY_POST_LIMIT to give her one again. */
+export const DEFAULT_PAGE_DAILY_POST_LIMIT = 0;
 
 export function pageDailyPostLimit(env = process.env) {
   const raw = env.MIB_PAGE_DAILY_POST_LIMIT;

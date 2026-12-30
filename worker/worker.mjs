@@ -100,7 +100,7 @@ const supabase =
     }
   );
 
-// One app runs Woody (posting) and Becky (listing intake) together; each only takes its own kind of job.
+// One app runs Woody (posting) and Becky (listing intake, iProperty) together; each only takes its own kind of job.
 // Started with --name, it runs just that one. See identity.mjs.
 // Patty (posting as the page) joins them once "npm run patty:login" has been done.
 const WORKER_NAMES = workerNamesFrom(process.argv.slice(2), process.env, { pageReady: pattyIsReady() });
@@ -172,11 +172,10 @@ let pollTimer = null;
 // When the worker last started or finished a job. Polling is fast near this time, slower when quiet.
 let lastActivityAt = Date.now();
 
-// Woody's browsers are closed once the queue has been quiet for a while (see polling.mjs).
+// A worker's browsers are closed once the queue has been quiet for a while (see polling.mjs).
 let browsersClosedForActivityAt = null;
 
 async function closePostingBrowsersWhenQuiet() {
-  if (WORKER_NAME === INTAKE_WORKER) return; // Becky closes her own browser after every link
   if (!shouldCloseBrowsers({
     busy: currentJobId !== null,
     now: Date.now(),
@@ -190,8 +189,11 @@ async function closePostingBrowsersWhenQuiet() {
     await closePattyBrowser(); // only her own: Woody may be in the middle of a post
     return;
   }
-  await closeFacebookBrowser();
-  await closeIpropertyBrowser();
+  if (WORKER_NAME === INTAKE_WORKER) {
+    await closeIpropertyBrowser(); // her Facebook browser is closed after every link
+    return;
+  }
+  await closeFacebookBrowser(); // never iProperty's: Becky may be in the middle of a listing
   await closeGoogleBrowser();
 }
 

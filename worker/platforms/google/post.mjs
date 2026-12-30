@@ -205,7 +205,14 @@ async function uploadPhoto(page, file) {
   console.log("Uploading photo...");
 
   const done = async () => {
-    await page.waitForTimeout(5000);
+    // Google shows a "Delete photo" button only when the upload has finished.
+    // Without this wait, slow internet meant publishing before the photo was in.
+    await mustFind(
+      page,
+      "the uploaded photo (it did not finish uploading, so nothing was published)",
+      [(f) => f.getByRole("button", { name: "Delete photo", exact: true })],
+      90000
+    );
     console.log("✅ Photo uploaded.");
   };
 
@@ -379,34 +386,61 @@ export async function handleGoogleBusinessPost(job) {
       (f) => f.getByTitle(/add product/i),
     ];
 
-    // The search page only shows a "You manage this profile" card with a
-    // "View profile" button. The Products row appears after clicking it.
-    let add = await findVisible(page, addProductBuilders, 4000);
+    // Since December 2026: "Edit products" in the owner's panel opens the product list, which has an "Add product" button.
+    const editProducts = [
+      (f) => f.getByRole("button", { name: "Edit products", exact: true }),
+      (f) => f.getByRole("link", { name: "Edit products", exact: true }),
+    ];
+    let edit = await findVisible(page, editProducts, 4000);
 
-    if (!add) {
-      console.log('Clicking "View profile"...');
-
-      const viewProfile = await mustFind(
+    // The search page often only shows a "You manage this profile" card with a "View profile" button:
+    // the owner's panel appears after clicking it.
+    if (!edit) {
+      const viewProfile = await findVisible(
         page,
-        'the "View profile" button. Make sure this Google account manages your Business Profile',
         byText("View profile", "Manage profile", "Manage this profile"),
-        15000
+        10000
       );
-      await viewProfile.click();
-      await page.waitForTimeout(4000);
 
-      // "View profile" can open the profile in a new tab: follow it.
-      const tabs = page.context().pages();
-      const newest = tabs[tabs.length - 1];
-      if (newest && newest !== page) {
-        console.log("Profile opened in a new tab; switching to it.");
-        page = newest;
-        await page.bringToFront();
-        await page.waitForLoadState("domcontentloaded").catch(() => {});
+      if (viewProfile) {
+        console.log('Clicking "View profile"...');
+        await viewProfile.click();
+        await page.waitForTimeout(4000);
+
+        // "View profile" can open the profile in a new tab: follow it.
+        const tabs = page.context().pages();
+        const newest = tabs[tabs.length - 1];
+        if (newest && newest !== page) {
+          console.log("Profile opened in a new tab; switching to it.");
+          page = newest;
+          await page.bringToFront();
+          await page.waitForLoadState("domcontentloaded").catch(() => {});
+        }
+
+        edit = await findVisible(page, editProducts, 15000);
       }
+    }
 
-      // Let lazy-loaded panels (Products row) render.
-      await page.waitForLoadState("networkidle", { timeout: 8000 }).catch(() => {});
+    let add = null;
+
+    if (edit) {
+      console.log('Opening "Edit products"...');
+      await edit.click();
+      // Only inside the product list's own window, never another button on the page.
+      add = await findVisible(
+        page,
+        [
+          (f) =>
+            /\/editprofile\/products/.test(f.url())
+              ? f.getByRole("button", { name: "Add product", exact: true })
+              : f.locator("no-such-element"),
+        ],
+        30000
+      );
+    }
+
+    // The older way: the Products row on the profile. It loads late, so scroll to it.
+    if (!add) {
       await page.mouse.wheel(0, 600).catch(() => {});
       await page.waitForTimeout(1500);
     }
@@ -458,7 +492,9 @@ export async function handleGoogleBusinessPost(job) {
     }
 
     await add.click();
-    await page.waitForTimeout(2500);
+    // The form can stay blank for a while on a slow connection: wait until its first field is really there.
+    await mustFind(page, "the Add product form (it stayed blank)", field(/product name/i), 45000);
+    await page.waitForTimeout(1000);
     console.log("✅ Add product form opened.");
 
     /*
@@ -554,7 +590,7 @@ export async function handleGoogleBusinessPost(job) {
         console.log(`Publish click method ${a + 1} failed: ${e.message}`);
         continue;
       }
-      for (let i = 0; i < 20 && !done; i++) {
+      for (let i = 0; i < 60 && !done; i++) {
         await page.waitForTimeout(1000);
         done = await publishedScreen();
       }

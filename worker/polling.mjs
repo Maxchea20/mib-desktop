@@ -32,7 +32,7 @@ export function pollDelayMs(now, lastActivityAt) {
 | CLOSE THE POSTING BROWSERS WHEN THE QUEUE IS QUIET (pure, unit-tested)
 |--------------------------------------------------------------------------
 |
-| Woody keeps one Chrome open per site (Facebook, iProperty, Google) so a batch
+| The workers keep one Chrome open per site (Woody: Facebook, Google; Becky: iProperty) so a batch
 | of jobs does not reopen it every time. Once no job has run for a while, close
 | them: it frees memory, and a closed Chrome never keeps the profile locked.
 | The next job simply opens it again (the logins are kept in the profile).

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { normalizeFields, buildPropertyRow } from "./parse.mjs";
-import { enrichFromText, pick, pickState, inferSubType, subTypesFor, propertyTypeOf } from "./fields.mjs";
+import { extraRow, enrichFromText, pick, pickState, inferSubType, subTypesFor, propertyTypeOf } from "./fields.mjs";
 
 const run = (ai, text, agent = "Mr Chee") => {
   const { fields } = normalizeFields(ai);
@@ -40,7 +40,7 @@ test("RESIDENTIAL: a terrace house fills bedrooms, type, furnishing and more", (
   assert.equal(row.property_sub_type, "2-storey Terrace House");
   assert.equal(row.residential_type, "Terrace");
   assert.equal(row.unit_type, "Corner Lot");
-  assert.equal(row.furnishing, "Partially Furnished"); // the AI's value is kept, not replaced by the words
+  assert.equal(row.furnishing, "partially_furnished"); // the AI's value is kept, in the spelling the database accepts
   assert.equal(row.facing, "North East");
   assert.equal(row.bedrooms, 4);
   assert.equal(row.bathrooms, 3);
@@ -55,7 +55,7 @@ test("RESIDENTIAL: type and sub type come from the words when the AI gives none"
   const a = run({ category: "Residential", price: 1, area: "A", bedrooms: 3 }, "Double storey terrace house for sale, fully furnished, corner lot").row;
   assert.equal(a.property_type, "Terrace / Link House");
   assert.equal(a.property_sub_type, "2-storey Terrace House");
-  assert.equal(a.furnishing, "Fully Furnished");
+  assert.equal(a.furnishing, "fully_furnished");
   assert.equal(a.unit_type, "Corner Lot");
   assert.equal(run({ category: "Residential", price: 1, area: "A" }, "Condominium unit, partially furnished, penthouse").row.property_type, "Condominium");
   assert.equal(run({ category: "Residential", price: 1, area: "A" }, "Bungalow, 3 storey, zero-lot").row.property_sub_type, "Zero-Lot Bungalow");
@@ -136,4 +136,12 @@ test("sub types follow the category", () => {
   assert.equal(propertyTypeOf("Residential", "Twin Villas"), "Bungalow / Villa");
   assert.equal(propertyTypeOf("Residential", "Townhouse"), "Terrace / Link House");
   assert.equal(inferSubType("Commercial", "ground floor shoplot with office upstairs"), "Shop / Office");
+});
+
+test("furnishing is saved in the spelling the database accepts", () => {
+  const save = (furnishing) => extraRow({ category: "Residential", furnishing }).furnishing;
+  assert.equal(save("Fully Furnished"), "fully_furnished");
+  assert.equal(save("Partially Furnished"), "partially_furnished");
+  assert.equal(save("Unfurnished"), "unfurnished");
+  assert.equal(save(null), null);
 });

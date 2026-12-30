@@ -25,6 +25,8 @@ export const COMMERCIAL_SUB = ["Office", "Shop", "Shop / Office", "Retail Space"
 export const INDUSTRIAL_SUB = ["Factory", "Industrial Land", "Warehouse", "Cluster factory", "Semi-D factory", "Detached factory", "Terrace factory"];
 export const UNIT_TYPES = ["Intermediate", "Corner Lot", "End Lot", "Duplex", "Triplex", "Penthouse", "Studio", "Soho", "Sovo", "Loft", "Dual Key", "Ground Floor Unit", "Garden Unit"];
 export const FURNISHING = ["Fully Furnished", "Partially Furnished", "Unfurnished"];
+// The database only accepts these spellings (properties_furnishing_check); any other text stops the whole draft from saving.
+const FURNISHING_DB = { "Fully Furnished": "fully_furnished", "Partially Furnished": "partially_furnished", Unfurnished: "unfurnished" };
 export const CONDITIONS = ["Bare", "Partially fitted", "Fully fitted"];
 export const PHASES = ["1 Phase", "3 Phase"];
 export const FACING = ["North", "South", "East", "West", "North East", "North West", "South East", "South West"];
@@ -235,7 +237,7 @@ export function extraRow(f) {
     title_type: f.title_type,
     facing: f.facing,
     unit_type: land ? null : f.unit_type,
-    furnishing: res ? f.furnishing : null,
+    furnishing: res ? FURNISHING_DB[f.furnishing] ?? null : null,
     parking_spaces: res || ind ? f.parking_spaces : null,
     bedrooms: res ? f.bedrooms : null,
     bathrooms: land ? null : f.bathrooms,

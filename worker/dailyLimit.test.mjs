@@ -57,9 +57,10 @@ test("a normal confirmed post is still reported as posted", async () => {
   assert.equal(r.status, "posted");
 });
 
-test("Patty has her own limit, separate from Woody's", () => {
-  assert.equal(pageDailyPostLimit({}), 10);
-  assert.equal(pageDailyPostLimit({ MIB_DAILY_POST_LIMIT: "250" }), 10);
+test("Patty has no daily limit unless one is set, separate from Woody's", () => {
+  assert.equal(pageDailyPostLimit({}), 0);
+  assert.equal(limitReached(500, pageDailyPostLimit({})), false);
+  assert.equal(pageDailyPostLimit({ MIB_DAILY_POST_LIMIT: "250" }), 0);
   assert.equal(pageDailyPostLimit({ MIB_PAGE_DAILY_POST_LIMIT: "25" }), 25);
   assert.equal(dailyPostLimit({ MIB_PAGE_DAILY_POST_LIMIT: "25" }), 250);
 });

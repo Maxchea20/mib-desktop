@@ -5,9 +5,9 @@
 |
 | Each worker has a name and only its own kind of jobs:
 |
-|   Woody   the posting worker (the default): Facebook groups AS YOUR PROFILE, iProperty, Google Business, videos
+|   Woody   the posting worker (the default): Facebook groups AS YOUR PROFILE, Google Business, videos
 |   Patty   the page worker: Facebook groups AS YOUR PAGE, and nothing else
-|   Becky   the intake worker: reads Facebook links from co-broke agents into draft listings
+|   Becky   the intake worker: reads Facebook links from co-broke agents into draft listings, and posts to iProperty
 |
 | Start Becky with:   node worker/worker.mjs --name Becky
 | Started with no name, the worker is Woody, so the usual start-up keeps working as before.
@@ -24,6 +24,9 @@ export const DEFAULT_WORKER_NAME = "Woody";
 export const LEGACY_WORKER_NAME = "MIB Desktop";
 export const INTAKE_WORKER = "Becky";
 export const INTAKE_JOB_TYPE = "listing_intake";
+export const IPROPERTY_JOB = "iproperty_create_listing";
+/** Everything Becky does. */
+export const BECKY_JOB_TYPES = [INTAKE_JOB_TYPE, IPROPERTY_JOB];
 export const PAGE_WORKER = "Patty";
 export const PAGE_POST_JOB = "facebook_page_group_post";
 export const PAGE_DELETE_JOB = "facebook_page_delete_post";
@@ -61,11 +64,11 @@ const isIntake = (name) => String(name ?? "").trim().toLowerCase() === INTAKE_WO
 
 const isPage = (name) => String(name ?? "").trim().toLowerCase() === PAGE_WORKER.toLowerCase();
 
-/** Can this worker run this kind of job? Becky only runs intake, Patty only page jobs; every other name runs the rest. */
+/** Can this worker run this kind of job? Becky only runs intake and iProperty, Patty only page jobs; every other name runs the rest. */
 export function canRun(name, jobType) {
-  if (isIntake(name)) return jobType === INTAKE_JOB_TYPE;
+  if (isIntake(name)) return BECKY_JOB_TYPES.includes(jobType);
   if (isPage(name)) return PAGE_JOB_TYPES.includes(jobType);
-  return jobType !== INTAKE_JOB_TYPE && !PAGE_JOB_TYPES.includes(jobType);
+  return !BECKY_JOB_TYPES.includes(jobType) && !PAGE_JOB_TYPES.includes(jobType);
 }
 
 /**

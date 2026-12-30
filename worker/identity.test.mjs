@@ -17,9 +17,12 @@ test("the name comes from --name, --name=, or MIB_WORKER_NAME, tidied", () => {
   assert.equal(workerNameFrom(["--name", "   "], {}), "Woody");
 });
 
-test("Woody never takes intake jobs; Becky takes only intake jobs", () => {
+test("Becky takes only intake and iProperty jobs; Woody takes neither", () => {
   assert.equal(canRun("Woody", "facebook_group_post"), true);
-  assert.equal(canRun("Woody", "iproperty_create_listing"), true);
+  assert.equal(canRun("Woody", "iproperty_create_listing"), false);
+  assert.equal(canRun("MIB Desktop", "iproperty_create_listing"), false);
+  assert.equal(canRun("Becky", "iproperty_create_listing"), true);
+  assert.equal(canRun("Becky", "google_business_post"), false);
   assert.equal(canRun("Woody", "google_business_post"), true);
   assert.equal(canRun("Woody", "generate_property_video"), true);
   assert.equal(canRun("Woody", "listing_intake"), false);
