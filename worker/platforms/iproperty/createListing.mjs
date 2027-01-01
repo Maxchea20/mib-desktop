@@ -39,6 +39,7 @@ import {
 } from "./preview.mjs";
 
 import { runStep } from "./steps.mjs";
+import { openLink } from "./openLink.mjs";
 
 /*
 |--------------------------------------------------------------------------
@@ -134,7 +135,7 @@ async function openListings(
     "✅ Listings navigation found."
   );
 
-  await listings.click();
+  await openLink(page, listings, "Listings");
 
   await page.waitForTimeout(
     PAGE_WAIT_MS
@@ -198,7 +199,7 @@ async function openCreateListing(page) {
         "🖱️ Clicking Create Listing..."
       );
 
-      await createListing.click();
+      await openLink(page, createListing, "Create Listing");
 
       await page.waitForTimeout(
         PAGE_WAIT_MS
