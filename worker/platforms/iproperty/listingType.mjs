@@ -4,7 +4,7 @@
 |--------------------------------------------------------------------------
 */
 
-async function findVisible(locators) {
+async function visibleNow(locators) {
   for (const locator of locators) {
     const count = await locator.count();
 
@@ -22,6 +22,42 @@ async function findVisible(locators) {
   }
 
   return null;
+}
+
+const ELEMENT_TIMEOUT = 20000;
+const LOAD_TIMEOUT = 45000;
+
+/** Like the other steps: keep looking until it shows, because iProperty can be slow. */
+async function findVisible(locators, timeout = ELEMENT_TIMEOUT) {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    const element = await visibleNow(locators);
+    if (element) return element;
+    if (Date.now() >= deadline) return null;
+    await locators[0].page().waitForTimeout(300);
+  }
+}
+
+/**
+ * The heading shows before the form does, with "Loading..." over it. Wait until the choice is there and the
+ * loading box is gone. A form that hangs is loaded again once; nothing has been filled in yet.
+ */
+export async function waitForForm(page, choice, { timeout = LOAD_TIMEOUT } = {}) {
+  const option = [page.getByText(choice, { exact: true })];
+  const loading = [page.getByText(/^Loading(\.{3}|…)?$/)];
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const deadline = Date.now() + timeout;
+    while (Date.now() < deadline) {
+      if ((await visibleNow(option)) && !(await visibleNow(loading))) return;
+      await page.waitForTimeout(500);
+    }
+    if (!(await visibleNow(loading))) return; // loaded, but the choice is missing: the step itself says so
+    if (attempt === 0) {
+      console.log("iProperty's form is still loading. Loading the page again...");
+      await page.reload({ waitUntil: "domcontentloaded" });
+    }
+  }
+  throw new Error("iProperty's form stayed on \"Loading...\". Nothing was filled in. Check the internet and try again.");
 }
 
 /*
@@ -229,6 +265,8 @@ export async function handleListingType(
       "iProperty Create new listing screen was not detected."
     );
   }
+
+  await waitForForm(page, ipropertyCategory);
 
   console.log(
     "✅ Listing Type screen detected."
