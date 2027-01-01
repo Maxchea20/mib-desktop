@@ -78,7 +78,7 @@ test("COMMERCIAL: a shop gets its type, condition and power, and no land size or
 
 test("LAND: only the land details are kept", () => {
   const { row } = run({ title: "L", category: "Land", purpose: "For Sale", price: 5000000, area: "Bercham", land_size: "9.32 acres", built_up: "100 sqft", bedrooms: 3, bathrooms: 2, tenure: "Freehold", property_sub_type: "Warehouse", unit_type: "Corner Lot", title_type: "Individual" }, "Agricultural land with oil palm trees, freehold");
-  assert.equal(row.land_type, "Agriculture Land");
+  assert.equal(row.land_type, "Agricultural Land");
   assert.equal(row.land_size, "9.32 acres");
   assert.equal(row.built_up, null);
   assert.equal(row.bedrooms, null);

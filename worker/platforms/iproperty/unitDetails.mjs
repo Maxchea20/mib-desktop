@@ -29,23 +29,34 @@
 |--------------------------------------------------------------------------
 */
 
+import { hasLandTitle, landArea, typeOnIproperty } from "./choices.mjs";
+
 const PAGE_WAIT_MS = 1000;
 
 /*
 |--------------------------------------------------------------------------
-| INDUSTRIAL LAND
+| LAND
 |--------------------------------------------------------------------------
 |
-| Industrial Land has no bathrooms or built-up. Other optional fields
+| Land of any kind has no bathrooms or built-up. Other optional fields
 | are attempted but never fail the job if iProperty does not show them.
 |
 */
 
-function isIndustrialLand(listing) {
-  return (
-    String(listing.property_sub_type ?? "").trim().toLowerCase() ===
-    "industrial land"
-  );
+function isLand(listing) {
+  return hasLandTitle(typeOnIproperty(listing).sub);
+}
+
+/* Land has a "Land area unit" choice (sqft or acre) above the number. */
+async function enterLandSize(page, size) {
+  const area = landArea(size);
+  if (!area) throw new Error("Land size is required but the listing has none.");
+  if (area.problem) throw new Error(area.problem);
+  const unit = page.locator(`[da-id="${area.unit}"]`).first();
+  await unit.waitFor({ state: "visible", timeout: ELEMENT_TIMEOUT });
+  await unit.click();
+  await page.waitForTimeout(500);
+  await enterLandArea(page, area.value);
 }
 
 async function tryOptionalStep(
@@ -915,7 +926,8 @@ export async function handleUnitDetails(
   */
 
   if (
-    category === "industrial"
+    category === "industrial" ||
+    isLand(listing)
   ) {
     console.log(
       "Industrial Unit Details workflow detected."
@@ -962,15 +974,12 @@ export async function handleUnitDetails(
     |--------------------------------------------------------------------------
     */
 
-    if (isIndustrialLand(listing)) {
+    if (isLand(listing)) {
       console.log(
-        "Industrial Land: skipping Bathrooms and Built-up."
+        "Land: skipping Bathrooms and Built-up."
       );
 
-      await enterLandArea(
-        page,
-        listing.land_size
-      );
+      await enterLandSize(page, listing.land_size);
 
       if (hasValue(listing.condition)) {
         await tryOptionalStep("Condition", () =>

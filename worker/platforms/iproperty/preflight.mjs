@@ -8,6 +8,8 @@
 |
 */
 
+import { checkLocation, checkType, hasLandTitle, hasUnitType, landArea, typeOnIproperty } from "./choices.mjs";
+
 const CATEGORIES = ["residential", "commercial", "industrial", "land"];
 const PURPOSES = ["for sale", "sale", "for rent", "rent"];
 
@@ -37,14 +39,23 @@ export function checkListing(listing, { photoCount = null } = {}) {
   const need = (label, value) => {
     if (!text(value)) missing.push(label);
   };
-  if (category && category !== "land") {
+  const on = typeOnIproperty(listing);
+  if (category === "land") {
+    need("Land type", listing.land_type);
+  } else if (category) {
     need("Property type", listing.property_type);
-    need("Property sub type", listing.property_sub_type);
+    if (text(listing.property_type) !== "Condominium") need("Property sub type", listing.property_sub_type);
+    if (!on.sub || hasUnitType(on.sub)) need("Unit type", listing.unit_type);
+  }
+  if (category === "land" || hasLandTitle(on.sub)) {
+    need("Land size", listing.land_size);
+    const size = landArea(listing.land_size);
+    if (size?.problem) problems.push(size.problem);
+  }
+  if (category) {
     need("Postal code", listing.postal_code);
     need("Tenure", listing.tenure);
     need("Title type", listing.title_type);
-    const industrialLand = text(listing.property_type).toLowerCase() === "industrial" && text(listing.property_sub_type).toLowerCase() === "industrial land";
-    if (!industrialLand) need("Unit type", listing.unit_type);
   }
   if (category) {
     need("City", listing.city);
@@ -53,12 +64,22 @@ export function checkListing(listing, { photoCount = null } = {}) {
   }
   if (missing.length) problems.push(`Fill in ${missing.join(", ")} on the listing's Edit page first (the AI buttons can write the headline and description).`);
 
+  // iProperty's own words, exactly: the location and the kind of property cannot be changed after publishing.
+  if (text(listing.property_type) === "Condominium") problems.push("iProperty takes a condominium from its building name, which Becky cannot pick yet. Create this one on iProperty by hand.");
+  problems.push(...checkType(listing));
+  if (text(listing.state) && text(listing.city)) {
+    const place = checkLocation(listing);
+    problems.push(...place.problems);
+    if (place.unread) warnings.push(`The township "${text(listing.area)}" has not been checked against iProperty's list; the job stops if iProperty does not have it.`);
+    else if (place.ok && !text(listing.area)) warnings.push('No township is set, so "My listing is not in any township" will be ticked.');
+  }
+  if (text(listing.postal_code) && !/^\d{5}$/.test(text(listing.postal_code))) problems.push("The postal code must be 5 digits.");
+
   if (category === "residential") {
     if (listing.bedrooms === null || listing.bedrooms === undefined) warnings.push("No bedroom count is set.");
   }
   if (category === "industrial" && !text(listing.property_sub_type) && !text(listing.industrial_property_type)) warnings.push("No industrial type is set (Factory, Warehouse...).");
   if (category !== "land" && !text(listing.built_up)) warnings.push("No built-up size is set.");
-  if (category === "land" && !text(listing.land_size)) warnings.push("No land size is set.");
   if (photoCount !== null && photoCount === 0) warnings.push("The listing has no photos.");
 
   return { ok: problems.length === 0, problems, warnings };

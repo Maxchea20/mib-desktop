@@ -7,33 +7,33 @@
 | fields that differ per category (Residential, Commercial, Industrial, Land). This file knows them, so Becky can
 | fill in as much as the post really says, and ONLY with values the form accepts. Anything else is thrown away.
 |
-| The lists below are copied from mib-v1/src/components/ListingForm.tsx. Keep both in step.
+| The lists below are iProperty's own words (iproperty/choices.mjs, which a test compares them with). Keep both in step.
 |
 */
 
-export const STATES = ["Perak", "Selangor", "Kuala Lumpur", "Penang", "Johor", "Kedah", "Kelantan", "Melaka", "Negeri Sembilan", "Pahang", "Perlis", "Sabah", "Sarawak", "Terengganu"];
+export const STATES = ["Perak", "Selangor", "Kuala Lumpur", "Penang", "Johor", "Kedah", "Kelantan", "Melaka", "Negeri Sembilan", "Pahang", "Perlis", "Sabah", "Sarawak", "Terengganu", "Labuan", "Putrajaya"];
 const STATE_ALIASES = { kl: "Kuala Lumpur", "wp kuala lumpur": "Kuala Lumpur", "pulau pinang": "Penang", "negri sembilan": "Negeri Sembilan", malacca: "Melaka", "ns": "Negeri Sembilan" };
 
 export const RESIDENTIAL_TYPES = ["Bungalow / Villa", "Semi-Detached House", "Terrace / Link House", "Condominium"];
 export const RESIDENTIAL_SUB = {
   "Semi-Detached House": ["Semi-Detached House", "Cluster House"],
   "Bungalow / Villa": ["Bungalow", "Zero-Lot Bungalow", "Link Bungalow", "Bungalow Land", "Twin Villas"],
-  "Terrace / Link House": ["Terrace House", "1-storey Terraced House", "1.5-storey Terraced House", "2-storey Terrace House", "2.5-storey Terraced House", "3-storey Terraced House", "3.5-storey Terraced House", "4-storey Terraced House", "4.5-storey Terraced House", "Townhouse"],
+  "Terrace / Link House": ["Terraced House", "1-storey Terraced House", "1.5-storey Terraced House", "2-storey Terrace House", "2.5-storey Terraced House", "3-storey Terraced House", "3.5-storey Terraced House", "4-storey Terraced House", "4.5-storey Terraced House", "Townhouse"],
   Condominium: [],
 };
 export const COMMERCIAL_SUB = ["Office", "Shop", "Shop / Office", "Retail Space", "Retail Office", "Sofo", "Soho", "Sovo", "Commercial bungalow", "Commercial semi-D", "Hotel / Resort", "Commercial Land"];
 export const INDUSTRIAL_SUB = ["Factory", "Industrial Land", "Warehouse", "Cluster factory", "Semi-D factory", "Detached factory", "Terrace factory"];
-export const UNIT_TYPES = ["Intermediate", "Corner Lot", "End Lot", "Duplex", "Triplex", "Penthouse", "Studio", "Soho", "Sovo", "Loft", "Dual Key", "Ground Floor Unit", "Garden Unit"];
+export const UNIT_TYPES = ["Intermediate", "Corner Lot", "End Lot", "Duplex", "Triplex", "Penthouse", "Studio", "Soho", "Loft", "Dual Key", "Ground Floor Unit", "Garden Unit"];
 export const FURNISHING = ["Fully Furnished", "Partially Furnished", "Unfurnished"];
 // The database only accepts these spellings (properties_furnishing_check); any other text stops the whole draft from saving.
 const FURNISHING_DB = { "Fully Furnished": "fully_furnished", "Partially Furnished": "partially_furnished", Unfurnished: "unfurnished" };
 export const CONDITIONS = ["Bare", "Partially fitted", "Fully fitted"];
 export const PHASES = ["1 Phase", "3 Phase"];
 export const FACING = ["North", "South", "East", "West", "North East", "North West", "South East", "South West"];
-export const TENURES = ["Freehold", "Leasehold"];
-export const TITLE_TYPES = ["Individual", "Strata", "Master Title"];
+export const TENURES = ["Freehold", "Leasehold", "Malay Reserve Land", "Private Lease Scheme"];
+export const TITLE_TYPES = ["Individual", "Strata", "Master"];
 export const ZONING = ["Light Industrial", "Medium Industrial", "Heavy Industrial", "Other"];
-export const LAND_TYPES = ["Residential Land", "Commercial Land", "Industrial Land", "Agriculture Land"];
+export const LAND_TYPES = ["Residential Land", "Commercial Land", "Industrial Land", "Agricultural Land"];
 
 /** The value from the list that matches (ignoring case, spaces and dashes), or null. */
 export function pick(value, list) {
@@ -155,7 +155,7 @@ export function inferSubType(category, t) {
       if (storey === "2") return "2-storey Terrace House";
       if (storey === "2.5") return "2.5-storey Terraced House";
       if (storey === "3") return "3-storey Terraced House";
-      return "Terrace House";
+      return "Terraced House";
     }
   }
   return null;
@@ -178,7 +178,7 @@ export function enrichFromText(fields, raw) {
   };
 
   if (out.tenure === null) set("tenure", has(t, /\bfreehold\b/i) ? "Freehold" : has(t, /\bleasehold\b/i) ? "Leasehold" : null);
-  if (out.title_type === null) set("title_type", has(t, /\bstrata\b/i) ? "Strata" : has(t, /\bmaster title\b/i) ? "Master Title" : has(t, /\b(individual|own) title\b/i) ? "Individual" : null, "title type");
+  if (out.title_type === null) set("title_type", has(t, /\bstrata\b/i) ? "Strata" : has(t, /\bmaster title\b/i) ? "Master" : has(t, /\b(individual|own) title\b/i) ? "Individual" : null, "title type");
   const facing = /\bfacing\s*[:\-]?\s*(north[- ]?east|north[- ]?west|south[- ]?east|south[- ]?west|north|south|east|west)\b/i.exec(t);
   if (facing) set("facing", pick(facing[1].replace(/[- ]+/, " "), FACING));
   if (cat !== "Land") {
@@ -203,7 +203,7 @@ export function enrichFromText(fields, raw) {
     if (p) set("parking_spaces", whole(p[1], 500), "parking spaces");
   }
   if (cat === "Land") {
-    set("land_type", has(t, /\b(agricultur\w*|ladang|plantation|kebun|oil palm|durian)\b/i) ? "Agriculture Land" : has(t, /\bindustrial land\b|\btanah perindustrian\b/i) ? "Industrial Land" : has(t, /\bcommercial land\b/i) ? "Commercial Land" : has(t, /\b(residential land|bungalow land|tanah kediaman)\b/i) ? "Residential Land" : null, "land type");
+    set("land_type", has(t, /\b(agricultur\w*|ladang|plantation|kebun|oil palm|durian)\b/i) ? "Agricultural Land" : has(t, /\bindustrial land\b|\btanah perindustrian\b/i) ? "Industrial Land" : has(t, /\bcommercial land\b/i) ? "Commercial Land" : has(t, /\b(residential land|bungalow land|tanah kediaman)\b/i) ? "Residential Land" : null, "land type");
   } else {
     // a condominium or apartment has a property type but no sub type in the form
     if (cat === "Residential" && out.property_type === null && has(t, /\bcondo(minium)?\b|\bapartment\b|\bservice(d)? residence\b/i)) {
