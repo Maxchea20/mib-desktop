@@ -4,6 +4,7 @@ import fs from "node:fs";
 import sharp from "sharp";
 
 import { getGoogleBrowserPage } from "./browser.mjs";
+import { productName, PUBLISH_COMPLAINT } from "./productName.mjs";
 
 /*
 |--------------------------------------------------------------------------
@@ -343,7 +344,7 @@ export async function handleGoogleBusinessPost(job) {
     throw new Error("Google Business job is missing title.");
   }
 
-  const name = shorten(p.title, 58);
+  const name = productName(p.title);
   const description = shorten(p.description || p.summary, 1000);
 
   const priceNumber =
@@ -568,6 +569,19 @@ export async function handleGoogleBusinessPost(job) {
       return false;
     };
 
+    // Google shows what is wrong for a few seconds only, at the bottom of the form.
+    const complaint = async () => {
+      for (const f of page.frames()) {
+        const el = f.getByText(PUBLISH_COMPLAINT).last();
+        if (await el.isVisible().catch(() => false)) {
+          const text = (await el.innerText().catch(() => "")).replace(/\s+/g, " ").trim();
+          if (text && text.length < 150) return text;
+        }
+      }
+      return "";
+    };
+    const before = await complaint(); // words that were already on the page are not Google's answer
+
     const attempts = [
       async () => {
         await publish.scrollIntoViewIfNeeded().catch(() => {});
@@ -593,6 +607,8 @@ export async function handleGoogleBusinessPost(job) {
       for (let i = 0; i < 60 && !done; i++) {
         await page.waitForTimeout(1000);
         done = await publishedScreen();
+        const said = done ? "" : await complaint();
+        if (said && said !== before) throw new Error(`Google did not accept this product: "${said}"`);
       }
     }
 
