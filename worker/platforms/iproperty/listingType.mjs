@@ -90,7 +90,7 @@ function normalizePurpose(purpose) {
 |--------------------------------------------------------------------------
 */
 
-export function normalizeCategory(category) {
+export function normalizeCategory(category, landType = "") {
   const value = String(category)
     .trim()
     .toLowerCase();
@@ -99,7 +99,11 @@ export function normalizeCategory(category) {
     return "Residential";
   }
 
-  // iProperty files factories and land (including agriculture land) under Commercial.
+  // iProperty files residential land under Residential; all other land, and factories, under Commercial.
+  if (value === "land" && /^residential\b/i.test(String(landType ?? "").trim())) {
+    return "Residential";
+  }
+
   if (
     value === "commercial" ||
     value === "industrial" ||
@@ -175,7 +179,8 @@ export async function handleListingType(
 
   const ipropertyCategory =
     normalizeCategory(
-      listing.category
+      listing.category,
+      listing.land_type
     );
 
   console.log(

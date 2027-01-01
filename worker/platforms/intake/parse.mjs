@@ -41,24 +41,24 @@ RULES
 - purpose is "For Sale" or "For Rent".
 - category is decided by the kind of BUILDING (or land) being advertised: Residential (houses, condos, apartments), Commercial (shops, offices, retail), Industrial (factories, warehouses), Land (land only, no building). Ignore the words "land title", "title type" and hashtags when you choose it: a warehouse with "Land Title: Commercial" is still Industrial.
 - title is a short factual title you build from the facts, in the style "Taman Canning, Ipoh | Freehold 1-storey Terraced House" (area, city | tenure and kind of property, plus "For Rent" when it is for rent). Do not use words like "best", "rare", "must see".
-- area is the neighbourhood or township, city is the town, postal_code is the 5-digit postcode, address is a street, lot or road name only if the post writes one. state is one of: Perak, Selangor, Kuala Lumpur, Penang, Johor, Kedah, Kelantan, Melaka, Negeri Sembilan, Pahang, Perlis, Sabah, Sarawak, Terengganu.
+- area is the neighbourhood or township, city is the town, postal_code is the 5-digit postcode, address is a street, lot or road name only if the post writes one. state is one of: Perak, Selangor, Kuala Lumpur, Penang, Johor, Kedah, Kelantan, Melaka, Negeri Sembilan, Pahang, Perlis, Sabah, Sarawak, Terengganu, Labuan, Putrajaya.
 - bedrooms, bathrooms and parking_spaces are whole numbers ("3+1 bedrooms" is 4). built_up and land_size are the size text as written with its unit (for example "1,650 sqft", "110' x 120'", "3.09 acres").
 - For these fields use EXACTLY one of the listed words, or null:
-  tenure: Freehold | Leasehold
-  title_type: Individual | Strata | Master Title
+  tenure: Freehold | Leasehold | Malay Reserve Land | Private Lease Scheme
+  title_type: Individual | Strata | Master
   facing: North | South | East | West | North East | North West | South East | South West
-  unit_type: Intermediate | Corner Lot | End Lot | Duplex | Triplex | Penthouse | Studio | Soho | Sovo | Loft | Dual Key | Ground Floor Unit | Garden Unit
+  unit_type: Intermediate | Corner Lot | End Lot | Duplex | Triplex | Penthouse | Studio | Soho | Loft | Dual Key | Ground Floor Unit | Garden Unit
   furnishing (houses and condos): Fully Furnished | Partially Furnished | Unfurnished
   property_type (houses and condos only): Bungalow / Villa | Semi-Detached House | Terrace / Link House | Condominium
   property_sub_type for Bungalow / Villa: Bungalow | Zero-Lot Bungalow | Link Bungalow | Bungalow Land | Twin Villas
   property_sub_type for Semi-Detached House: Semi-Detached House | Cluster House
-  property_sub_type for Terrace / Link House: Terrace House | 1-storey Terraced House | 1.5-storey Terraced House | 2-storey Terrace House | 2.5-storey Terraced House | 3-storey Terraced House | 3.5-storey Terraced House | 4-storey Terraced House | 4.5-storey Terraced House | Townhouse
+  property_sub_type for Terrace / Link House: Terraced House | 1-storey Terraced House | 1.5-storey Terraced House | 2-storey Terrace House | 2.5-storey Terraced House | 3-storey Terraced House | 3.5-storey Terraced House | 4-storey Terraced House | 4.5-storey Terraced House | Townhouse
   property_sub_type for Commercial: Office | Shop | Shop / Office | Retail Space | Retail Office | Sofo | Soho | Sovo | Commercial bungalow | Commercial semi-D | Hotel / Resort | Commercial Land
   property_sub_type for Industrial: Factory | Industrial Land | Warehouse | Cluster factory | Semi-D factory | Detached factory | Terrace factory
   condition (shops, offices, factories): Bare | Partially fitted | Fully fitted
   electricity_phase (shops, offices, factories): 1 Phase | 3 Phase
   zoning (factories): Light Industrial | Medium Industrial | Heavy Industrial | Other
-  land_type (Land only): Residential Land | Commercial Land | Industrial Land | Agriculture Land
+  land_type (Land only): Residential Land | Commercial Land | Industrial Land | Agricultural Land
 - power_supply is the electricity supply as written, such as "60 Amps". ceiling_height is the building, eaves or ceiling height with its unit, such as "40 ft".
 - highlights is a list of up to 6 short FACTS about the property taken from the post (for example "Freehold", "Corner lot", "3-phase power, 60 Amps", "Near Ipoh town"). Do not copy sentences or use sales words.
 

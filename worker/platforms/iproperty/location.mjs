@@ -21,6 +21,8 @@
 |--------------------------------------------------------------------------
 */
 
+import { hasUnitType, typeOnIproperty } from "./choices.mjs";
+
 const PAGE_WAIT_MS = 1000;
 
 const ELEMENT_TIMEOUT = 15000;
@@ -707,18 +709,13 @@ async function selectPropertySubType(
 | UNIT TYPE APPLICABILITY
 |--------------------------------------------------------------------------
 |
-| iProperty has no "Property unit type" step for Industrial Land.
+| iProperty has no "Property unit type" step for land and hotels (choices.mjs).
 | The form goes straight from Property sub type to State.
 |
 */
 
 function hasUnitTypeStep(listing) {
-  return !(
-    String(listing.property_type ?? "").trim().toLowerCase() ===
-      "industrial" &&
-    String(listing.property_sub_type ?? "").trim().toLowerCase() ===
-      "industrial land"
-  );
+  return hasUnitType(typeOnIproperty(listing).sub);
 }
 
 
@@ -746,88 +743,55 @@ async function selectPropertyUnitType(
 |--------------------------------------------------------------------------
 */
 
-async function selectState(
-  page,
-  state
-) {
-  if (!state) {
+/*
+| Picks exactly this value, or stops. iProperty does not allow the location to be changed after publishing, so
+| a near match, the first suggestion or "My listing is not in any township" is never used in its place.
+*/
+async function pickExact(page, box, label, value) {
+  const wanted = String(value ?? "").trim();
+  if (!wanted) throw new Error(`Listing is missing ${label.toLowerCase()}.`);
+  console.log(`Selecting ${label}:`, wanted);
+
+  const input = page.locator(`[da-id="${box}"] input[role="combobox"]`).first();
+  await input.waitFor({ state: "visible", timeout: ELEMENT_TIMEOUT });
+  await input.scrollIntoViewIfNeeded();
+  await input.click();
+  await input.fill("");
+  await input.fill(wanted);
+
+  const options = page.locator('[role="option"]');
+  const deadline = Date.now() + 10000;
+  let found = -1;
+  let seen = [];
+  while (found < 0 && Date.now() < deadline) {
+    await page.waitForTimeout(400);
+    seen = (await options.allInnerTexts().catch(() => [])).map((t) => t.trim());
+    found = exactOption(seen, wanted);
+  }
+  if (found < 0) {
+    const near = seen.filter(Boolean).slice(0, 5);
     throw new Error(
-      "Listing is missing state."
+      `iProperty has no ${label.toLowerCase()} called "${wanted}".${near.length ? ` It offers: ${near.join(", ")}.` : ""} Correct it on the listing's Edit page. Nothing was published.`
     );
   }
+  await options.nth(found).click();
+  await page.waitForTimeout(PAGE_WAIT_MS);
 
-  console.log("");
-
-  console.log(
-    "Selecting State:",
-    state
-  );
-
-  const stateInput =
-    page.locator(
-      '[da-id="state-input-dropdown"] input[role="combobox"]'
-    );
-
-  await stateInput.waitFor({
-    state:
-      "visible",
-    timeout:
-      ELEMENT_TIMEOUT,
-  });
-
-  await stateInput.click();
-
-  await stateInput.press(
-    "Control+A"
-  );
-
-  await stateInput.fill(
-    ""
-  );
-
-  await stateInput.fill(
-    state
-  );
-
-  await page.waitForTimeout(
-    500
-  );
-
-  const suggestion =
-    page.getByRole(
-      "option",
-      {
-        name:
-          state,
-      }
-    ).first();
-
-  if (
-    await suggestion
-      .isVisible()
-      .catch(
-        () => false
-      )
-  ) {
-    await suggestion.click();
-  } else {
-    await stateInput.press(
-      "ArrowDown"
-    );
-
-    await stateInput.press(
-      "Enter"
-    );
+  const chosen = (await input.inputValue().catch(() => "")).trim();
+  if (chosen.toLowerCase() !== wanted.toLowerCase()) {
+    throw new Error(`iProperty shows "${chosen || "nothing"}" as the ${label.toLowerCase()} instead of "${wanted}". Nothing was published.`);
   }
+  console.log(`✅ ${label} selected:`, chosen);
+}
 
-  await page.waitForTimeout(
-    300
-  );
+/** The position of the option that is exactly this word (capitals ignored), or -1. */
+export function exactOption(options, wanted) {
+  const norm = (t) => String(t).replace(/\s+/g, " ").trim().toLowerCase();
+  return options.findIndex((t) => norm(t) === norm(wanted));
+}
 
-  console.log(
-    "✅ State selected:",
-    state
-  );
+async function selectState(page, state) {
+  await pickExact(page, "state-input-dropdown", "State", state);
 }
 
 
@@ -837,137 +801,8 @@ async function selectState(
 |--------------------------------------------------------------------------
 */
 
-async function enterCity(
-  page,
-  city
-) {
-  if (!city) {
-    throw new Error(
-      "Listing is missing city."
-    );
-  }
-
-  console.log("");
-
-  console.log(
-    "Selecting City:",
-    city
-  );
-
-  const input =
-    await findVisible(
-      [
-        page.locator(
-          'input[placeholder="Enter city"]'
-        ),
-
-        page.locator(
-          'input[aria-label="City"]'
-        ),
-      ],
-      10000
-    );
-
-  if (!input) {
-    throw new Error(
-      'Could not find "City" input.'
-    );
-  }
-
-  await input.scrollIntoViewIfNeeded();
-
-  console.log(
-    "🖱️ Clicking City input..."
-  );
-
-  await input.click();
-
-  await page.waitForTimeout(
-    500
-  );
-
-  console.log(
-    `Typing ${city}...`
-  );
-
-  await input.fill(
-    city
-  );
-
-  await page.waitForTimeout(
-    1000
-  );
-
-  console.log(
-    `Looking for ${city} suggestion...`
-  );
-
-  const citySuggestion =
-    await findVisible(
-      [
-        page.getByRole(
-          "option",
-          {
-            name:
-              new RegExp(
-                `^${escapeRegExp(city)}$`,
-                "i"
-              ),
-          }
-        ),
-
-        page.getByText(
-          city,
-          {
-            exact: true,
-          }
-        ),
-
-        page.locator(
-          '[role="option"]'
-        ).filter({
-          hasText:
-            new RegExp(
-              escapeRegExp(city),
-              "i"
-            ),
-        }),
-
-        page.locator(
-          '[class*="suggestion" i]'
-        ).filter({
-          hasText:
-            new RegExp(
-              escapeRegExp(city),
-              "i"
-            ),
-        }),
-      ],
-      10000
-    );
-
-  if (!citySuggestion) {
-    throw new Error(
-      `Could not find "${city}" city suggestion after typing.`
-    );
-  }
-
-  console.log(
-    `✅ ${city} found. Clicking ${city}...`
-  );
-
-  await citySuggestion.scrollIntoViewIfNeeded();
-
-  await citySuggestion.click();
-
-  await page.waitForTimeout(
-    PAGE_WAIT_MS
-  );
-
-  console.log(
-    "✅ City selected:",
-    city
-  );
+async function enterCity(page, city) {
+  await pickExact(page, "city-input-dropdown", "City", city);
 }
 
 
@@ -992,416 +827,36 @@ async function enterCity(
 |--------------------------------------------------------------------------
 */
 
-function escapeRegExp(
-  value
-) {
-  return String(
-    value
-  ).replace(
-    /[.*+?^${}()|[\]\\]/g,
-    "\\$&"
-  );
-}
 
 
-async function enterTownship(
-  page,
-  township
-) {
-  const normalizedTownship =
-    township === undefined ||
-    township === null
-      ? ""
-      : String(township).trim();
+async function enterTownship(page, township) {
+  const wanted = String(township ?? "").trim();
+  console.log("Township from MIB:", wanted || "(none)");
 
-  console.log("");
+  const box = page.locator('[da-id="township-input-dropdown"] input[role="combobox"]').first();
+  const checkbox = page.getByRole("checkbox", { name: /My listing is not in any township/i }).first();
+  const hasBox = await box.waitFor({ state: "visible", timeout: 8000 }).then(() => true).catch(() => false);
+  const hasCheckbox = await checkbox.isVisible().catch(() => false);
 
-  console.log(
-    "Township from MIB:",
-    normalizedTownship || "(none)"
-  );
-
-  /*
-  |--------------------------------------------------------------------------
-  | FIND "MY LISTING IS NOT IN ANY TOWNSHIP" CHECKBOX
-  |--------------------------------------------------------------------------
-  */
-
-  const checkbox =
-    page.getByRole(
-      "checkbox",
-      {
-        name:
-          /My listing is not in any township/i,
-      }
-    ).first();
-
-  /*
-  |--------------------------------------------------------------------------
-  | NO TOWNSHIP
-  |--------------------------------------------------------------------------
-  */
-
-  if (!normalizedTownship) {
-    console.log(
-      'No township supplied. Checking "My listing is not in any township"...'
-    );
-
-    const checkboxVisible =
-      await checkbox
-        .isVisible()
-        .catch(
-          () => false
-        );
-
-    if (!checkboxVisible) {
-      throw new Error(
-        'Could not find "My listing is not in any township" checkbox.'
-      );
-    }
-
-    const checked =
-      await checkbox
-        .isChecked()
-        .catch(
-          () => false
-        );
-
-    if (!checked) {
-      console.log(
-        '🖱️ Checking "My listing is not in any township"...'
-      );
-
-      await checkbox.check();
-
-      await page.waitForTimeout(
-        500
-      );
-    }
-
-    console.log(
-      '✅ "My listing is not in any township" selected.'
-    );
-
+  // Only an empty township in MIB may become "My listing is not in any township".
+  if (!wanted) {
+    if (hasCheckbox) await checkbox.check();
+    else if (hasBox) throw new Error('Could not find the "My listing is not in any township" checkbox.');
+    console.log("✅ No township.");
     return;
   }
-
-  /*
-  |--------------------------------------------------------------------------
-  | TOWNSHIP EXISTS
-  |--------------------------------------------------------------------------
-  |
-  | iProperty may have "My listing is not in any township"
-  | selected by default.
-  |
-  | That disables the Township input.
-  |
-  | Therefore:
-  |
-  | 1. Find checkbox
-  | 2. If checked -> UNCHECK it
-  | 3. Wait for Township input to enable
-  |
-  |--------------------------------------------------------------------------
-  */
-
-  console.log(
-    "Selecting Township:",
-    normalizedTownship
-  );
-
-  const checkboxVisible =
-    await checkbox
-      .isVisible()
-      .catch(
-        () => false
-      );
-
-  if (checkboxVisible) {
-    const checked =
-      await checkbox
-        .isChecked()
-        .catch(
-          () => false
-        );
-
-    console.log(
-      '"My listing is not in any township" currently:',
-      checked
-        ? "CHECKED"
-        : "UNCHECKED"
-    );
-
-    if (checked) {
-      console.log(
-        '🖱️ Township exists. Unchecking "My listing is not in any township"...'
-      );
-
-      await checkbox.uncheck();
-
-      await page.waitForTimeout(
-        500
-      );
-
-      console.log(
-        '✅ "My listing is not in any township" unchecked.'
-      );
-    }
+  if (!hasBox) {
+    throw new Error(`iProperty has no townships for this city, but the listing says "${wanted}". Correct the city, or leave the township empty. Nothing was published.`);
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | FIND TOWNSHIP INPUT
-  |--------------------------------------------------------------------------
-  */
-
-  const townshipInput =
-    page.locator(
-      '[da-id="township-input-dropdown"] input[role="combobox"]'
-    ).first();
-
-  /*
-  |--------------------------------------------------------------------------
-  | WAIT UNTIL TOWNSHIP INPUT IS ENABLED
-  |--------------------------------------------------------------------------
-  */
-
-  console.log(
-    "Waiting for Township input to become enabled..."
-  );
-
-  const townshipStartTime =
-    Date.now();
-
-  let townshipEnabled =
-    false;
-
-  while (
-    Date.now() -
-      townshipStartTime <
-    15000
-  ) {
-    const visible =
-      await townshipInput
-        .isVisible()
-        .catch(
-          () => false
-        );
-
-    const enabled =
-      await townshipInput
-        .isEnabled()
-        .catch(
-          () => false
-        );
-
-    if (
-      visible &&
-      enabled
-    ) {
-      townshipEnabled =
-        true;
-
-      break;
-    }
-
-    await page.waitForTimeout(
-      300
-    );
+  // iProperty ticks the checkbox by itself after a city is chosen, and that locks the township box.
+  if (hasCheckbox && (await checkbox.isChecked().catch(() => false))) await checkbox.uncheck();
+  const deadline = Date.now() + 15000;
+  while (!(await box.isEnabled().catch(() => false))) {
+    if (Date.now() > deadline) throw new Error('The township box stayed locked after unticking "My listing is not in any township".');
+    await page.waitForTimeout(300);
   }
-
-  if (!townshipEnabled) {
-    throw new Error(
-      'Township input remained disabled after unchecking "My listing is not in any township".'
-    );
-  }
-
-  console.log(
-    "✅ Township input is now enabled."
-  );
-
-  /*
-  |--------------------------------------------------------------------------
-  | ENTER TOWNSHIP
-  |--------------------------------------------------------------------------
-  */
-
-  await townshipInput
-    .scrollIntoViewIfNeeded();
-
-  console.log(
-    "🖱️ Clicking Township input..."
-  );
-
-  await townshipInput.click();
-
-  await page.waitForTimeout(
-    300
-  );
-
-  console.log(
-    `Typing ${normalizedTownship}...`
-  );
-
-  await townshipInput
-    .press(
-      "Control+A"
-    )
-    .catch(
-      () => {}
-    );
-
-  await townshipInput.fill(
-    normalizedTownship
-  );
-
-  /*
-  |--------------------------------------------------------------------------
-  | WAIT FOR SUGGESTIONS
-  |--------------------------------------------------------------------------
-  */
-
-  await page.waitForTimeout(
-    1000
-  );
-
-  console.log(
-    `Looking for ${normalizedTownship} township suggestion...`
-  );
-
-  const escapedTownship =
-    normalizedTownship.replace(
-      /[.*+?^${}()|[\]\\]/g,
-      "\\$&"
-    );
-
-  const townshipSuggestion =
-    await findVisible(
-      [
-        page.getByRole(
-          "option",
-          {
-            name:
-              new RegExp(
-                `^${escapedTownship}$`,
-                "i"
-              ),
-          }
-        ),
-
-        page.locator(
-          '[role="option"]'
-        ).filter({
-          hasText:
-            new RegExp(
-              `^\\s*${escapedTownship}\\s*$`,
-              "i"
-            ),
-        }),
-
-        page.getByText(
-          normalizedTownship,
-          {
-            exact:
-              true,
-          }
-        ),
-
-        page.locator(
-          '[class*="suggestion" i]'
-        ).filter({
-          hasText:
-            new RegExp(
-              `^\\s*${escapedTownship}\\s*$`,
-              "i"
-            ),
-        }),
-      ],
-      10000
-    );
-
-  if (!townshipSuggestion) {
-    /*
-    | The township is not on iProperty (MIB has its own list). Do not
-    | fail the whole job: clear the box and tick
-    | "My listing is not in any township" instead.
-    */
-    console.log(
-      `⚠ "${normalizedTownship}" is not on iProperty. Using "My listing is not in any township".`
-    );
-
-    await townshipInput
-      .fill("")
-      .catch(() => {});
-
-    const fallbackVisible =
-      await checkbox
-        .isVisible()
-        .catch(() => false);
-
-    if (!fallbackVisible) {
-      throw new Error(
-        `Could not find "${normalizedTownship}" township suggestion, and the "My listing is not in any township" checkbox was not found.`
-      );
-    }
-
-    await checkbox.check();
-
-    await page.waitForTimeout(
-      500
-    );
-
-    console.log(
-      '✅ "My listing is not in any township" ticked.'
-    );
-
-    return;
-  }
-
-  console.log(
-    `✅ ${normalizedTownship} found. Clicking ${normalizedTownship}...`
-  );
-
-  await townshipSuggestion
-    .scrollIntoViewIfNeeded();
-
-  await townshipSuggestion.click();
-
-  await page.waitForTimeout(
-    PAGE_WAIT_MS
-  );
-
-  /*
-  |--------------------------------------------------------------------------
-  | VERIFY
-  |--------------------------------------------------------------------------
-  */
-
-  const selectedValue =
-    await townshipInput
-      .inputValue()
-      .catch(
-        () => ""
-      );
-
-  if (
-    selectedValue &&
-    selectedValue
-      .trim()
-      .toLowerCase() !==
-      normalizedTownship
-        .toLowerCase()
-  ) {
-    console.log(
-      "⚠ Township input value after selection:",
-      selectedValue
-    );
-  }
-
-  console.log(
-    "✅ Township selected:",
-    normalizedTownship
-  );
+  await pickExact(page, "township-input-dropdown", "Township", wanted);
 }
 
 
@@ -1559,28 +1014,11 @@ async function selectIndividualTitle(
 }
 
 
-/*
-| MIB stores land_type as "Industrial" (Industrial Land listings) or
-| "Industrial Land" / "Agriculture Land" (Land category). iProperty's
-| buttons are Residential / Commercial / Industrial / Agricultural.
-*/
-
-function getLandTitleType(listing) {
-  const value = String(listing.land_type ?? "")
-    .replace(/\s*land\s*$/i, "")
-    .trim()
-    .toLowerCase();
-
-  if (value.startsWith("agri")) return "Agricultural";
-  if (value === "residential") return "Residential";
-  if (value === "commercial") return "Commercial";
-  return "Industrial";
-}
 
 
 /*
 |--------------------------------------------------------------------------
-| LAND TITLE TYPE (Industrial Land only)
+| LAND TITLE TYPE (all land)
 |--------------------------------------------------------------------------
 |
 | iProperty shows a required "Land title type" row under Title type for
@@ -1776,6 +1214,9 @@ export async function handleLocation(
     );
   }
 
+  // The exact boxes on iProperty for this listing (land is filed by its land type).
+  const on = typeOnIproperty(listing);
+
   console.log(
     "MIB Listing ID:",
     listing.id
@@ -1788,17 +1229,17 @@ export async function handleLocation(
 
   console.log(
     "Property Type:",
-    listing.property_type
+    on.type
   );
 
   console.log(
     "Property Sub Type:",
-    listing.property_sub_type
+    on.sub
   );
 
   console.log(
     "Property Unit Type:",
-    listing.unit_type
+    on.unit
   );
 
   console.log(
@@ -1857,12 +1298,12 @@ export async function handleLocation(
   const requiredFields = [
     [
       "property_type",
-      listing.property_type,
+      on.type,
     ],
 
     [
       "property_sub_type",
-      listing.property_sub_type,
+      on.sub,
     ],
 
     [
@@ -1894,7 +1335,7 @@ export async function handleLocation(
   if (hasUnitTypeStep(listing)) {
     requiredFields.push([
       "unit_type",
-      listing.unit_type,
+      on.unit,
     ]);
   }
 
@@ -1954,7 +1395,7 @@ export async function handleLocation(
 
   await selectPropertyType(
     page,
-    listing.property_type
+    on.type
   );
 
   /*
@@ -1965,7 +1406,7 @@ export async function handleLocation(
 
   await selectPropertySubType(
     page,
-    listing.property_sub_type
+    on.sub
   );
 
   /*
@@ -1977,11 +1418,11 @@ export async function handleLocation(
   if (hasUnitTypeStep(listing)) {
     await selectPropertyUnitType(
       page,
-      listing.unit_type
+      on.unit
     );
   } else {
     console.log(
-      "Skipping Property unit type (not applicable to Industrial Land)."
+      "Skipping Property unit type (iProperty has none for this kind of property)."
     );
   }
 
@@ -2051,10 +1492,10 @@ export async function handleLocation(
     listing.title_type
   );
 
-  if (!hasUnitTypeStep(listing)) {
+  if (on.landTitle) {
     await selectLandTitleType(
       page,
-      getLandTitleType(listing)
+      on.landTitle
     );
   }
 
@@ -2095,17 +1536,17 @@ export async function handleLocation(
 
   console.log(
     "Property type:",
-    listing.property_type
+    on.type
   );
 
   console.log(
     "Property sub type:",
-    listing.property_sub_type
+    on.sub
   );
 
   console.log(
     "Property unit type:",
-    listing.unit_type
+    on.unit
   );
 
   console.log(
@@ -2157,13 +1598,13 @@ export async function handleLocation(
       propertyName,
 
     property_type:
-      listing.property_type,
+      on.type,
 
     property_sub_type:
-      listing.property_sub_type,
+      on.sub,
 
     property_unit_type:
-      listing.unit_type,
+      on.unit,
 
     state:
       listing.state,
