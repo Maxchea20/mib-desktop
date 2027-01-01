@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
-import { findPostMenu, openDeleteChoice } from "./deletePost.mjs";
+import { confirmDelete, findPostMenu, openDeleteChoice } from "./deletePost.mjs";
 import { readEngagement } from "./postEngagement.mjs";
 
 // Pretend pages in a real browser. Nothing goes online and nothing real is deleted.
@@ -52,4 +52,27 @@ test("reads the likes and comments from the page itself, and says nothing when t
   const page = await open(data("111", 9, 9) + data("222", 5, 0));
   assert.deepEqual(await readEngagement(page, "222", { timeoutMs: 2000 }), { likes: 5, comments: 0 });
   assert.equal(await readEngagement(page, "333", { timeoutMs: 800 }), null);
+});
+
+const ask = (text, ...names) => `<div role="dialog"><p>${text}</p>${names.map((n) => `<div role="button" onclick="window.hit='${n}'">${n}</div>`).join("")}</div>`;
+const hit = (page) => page.evaluate(() => window.hit ?? null);
+
+test("confirms the delete, also when the question is worded differently", async () => {
+  for (const [html, want] of [
+    [opened(222) + ask("Delete post?", "Cancel", "Delete"), "Delete"],
+    [opened(222) + ask("Delete this pending post?", "Cancel", "Confirm"), "Confirm"],
+    [opened(222) + ask("Are you sure?", "Cancel", "Delete post"), "Delete post"],
+    [opened(222) + ask("Delete post?", "Cancel", "Delete").replace('role="dialog"', 'role="alertdialog"'), "Delete"],
+  ]) {
+    const page = await open(html);
+    assert.equal((await confirmDelete(page, { timeoutMs: 2000 })).pressed, true);
+    assert.equal(await hit(page), want);
+  }
+});
+
+test("presses nothing in the post itself or in a question about something else, and says what it saw", async () => {
+  const post = `<div role="dialog">${button("opened")}<div role="button" onclick="window.hit='bad'">Delete</div></div>`;
+  const page = await open(post + ask("Leave this page?", "Cancel", "Confirm"));
+  assert.deepEqual(await confirmDelete(page, { timeoutMs: 1000 }), { pressed: false, seen: ["Cancel", "Confirm"] });
+  assert.equal(await hit(page), null);
 });

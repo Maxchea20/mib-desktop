@@ -18,20 +18,6 @@ import { isDeletablePostLink, looksDeleted, postIdOf } from "./postLink.mjs";
 
 const NAV_TIMEOUT = 45000;
 
-async function clickFirst(locators, timeout = 8000) {
-  for (const locator of locators) {
-    try {
-      const target = locator.first();
-      await target.waitFor({ state: "visible", timeout });
-      await target.click({ timeout: 5000 });
-      return true;
-    } catch {
-      // try the next way of finding it
-    }
-  }
-  return false;
-}
-
 const POST_MENU = '[aria-label*="ctions for this post" i]';
 const DELETE_ITEM = /^(delete post|move to trash|delete)$/i;
 
@@ -88,6 +74,45 @@ export async function openDeleteChoice(page, menuButton, { timeoutMs = 45000, cl
   return null;
 }
 
+const CONFIRM_BUTTON = /^(delete|delete post|move to trash|remove)$/i;
+/** Plain words that only mean "yes, delete" when the window itself asks about deleting. */
+const CONFIRM_PLAIN = /^(confirm|yes|ok|continue)$/i;
+const ASKS_DELETE = /delet|trash|remov/i;
+
+/**
+ * Press the button that confirms the delete. Returns { pressed, seen }: seen is the buttons of the small windows, for the error message.
+ * A window that holds a post's own "..." button is the post itself, not the question, so nothing is pressed there.
+ * A post still waiting for approval may have a differently worded question, or none at all.
+ */
+export async function confirmDelete(page, { timeoutMs = 24000 } = {}) {
+  const windows = page.locator('[role="dialog"]:visible, [role="alertdialog"]:visible');
+  const deadline = Date.now() + timeoutMs;
+  let seen = [];
+  while (Date.now() < deadline) {
+    const now = [];
+    const count = await windows.count().catch(() => 0);
+    for (let i = count - 1; i >= 0; i--) {
+      const box = windows.nth(i);
+      if ((await box.locator(POST_MENU).count().catch(() => 1)) > 0) continue;
+      const asksDelete = ASKS_DELETE.test(await box.innerText({ timeout: 2000 }).catch(() => ""));
+      const buttons = box.locator('[role="button"]:visible, button:visible');
+      const total = Math.min(await buttons.count().catch(() => 0), 20);
+      for (let b = 0; b < total; b++) {
+        const button = buttons.nth(b);
+        const name = await button.evaluate((el) => (el.getAttribute("aria-label") || el.innerText || "").trim(), null, { timeout: 2000 }).catch(() => "");
+        if (!name) continue;
+        now.push(name.slice(0, 40));
+        if (CONFIRM_BUTTON.test(name) || (asksDelete && CONFIRM_PLAIN.test(name))) {
+          if (await button.click({ timeout: 5000 }).then(() => true, () => false)) return { pressed: true, seen: now };
+        }
+      }
+    }
+    if (now.length) seen = now;
+    await page.waitForTimeout(500);
+  }
+  return { pressed: false, seen };
+}
+
 export async function handleFacebookDeletePost(job, { asPage = false } = {}) {
   const payload = job?.payload ?? {};
   const postUrl = String(payload.post_url ?? "").trim();
@@ -139,14 +164,8 @@ export async function handleFacebookDeletePost(job, { asPage = false } = {}) {
   }
   await deleteChoice.click({ timeout: 5000 });
 
-  const confirmed = await clickFirst([
-    page.locator('[role="dialog"]').getByRole("button", { name: /^(delete|move to trash|remove)$/i }),
-    page.locator('[role="dialog"] [aria-label="Delete"]'),
-    page.locator('[role="dialog"] [aria-label="Move to trash"]'),
-  ]);
-  if (!confirmed) {
-    throw new Error("Chose Delete but could not press the confirm button, so the post may still be there.");
-  }
+  const confirm = await confirmDelete(page);
+  if (!confirm.pressed) console.log("No confirm button found. Checking whether the post is gone anyway. Buttons seen:", confirm.seen.join(" | ") || "none");
 
   // Verify: load the link again; a deleted post says its content is not available.
   await page.waitForTimeout(4000);
@@ -161,6 +180,10 @@ export async function handleFacebookDeletePost(job, { asPage = false } = {}) {
     }
   }
 
+  if (!gone && !confirm.pressed) {
+    const seen = confirm.seen.length ? ` Buttons shown: ${confirm.seen.slice(0, 8).join(", ")}.` : " No question was shown.";
+    throw new Error(`Chose Delete but could not press the confirm button, so the post is still there.${seen}`);
+  }
   if (!gone) {
     throw new Error("Pressed Delete, but the post link still opens. Check the post on Facebook by hand.");
   }
