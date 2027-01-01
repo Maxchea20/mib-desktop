@@ -62,7 +62,7 @@ export function checkListing(listing, { photoCount = null } = {}) {
     need("Headline", listing.headline);
     need("Description", listing.description);
   }
-  if (missing.length) problems.push(`Fill in ${missing.join(", ")} on the listing's Edit page first (the AI buttons can write the headline and description).`);
+  if (missing.length) problems.push(`Fill in ${missing.join(", ")} on the listing's Edit page first (the AI button can write the description; type the headline yourself).`);
 
   // iProperty's own words, exactly: the location and the kind of property cannot be changed after publishing.
   if (text(listing.property_type) === "Condominium") problems.push("iProperty takes a condominium from its building name, which Becky cannot pick yet. Create this one on iProperty by hand.");
