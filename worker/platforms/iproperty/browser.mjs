@@ -1,8 +1,5 @@
-import { chromium } from "playwright";
 import { launchPersistentContextSafe } from "../../profileLaunch.mjs";
-import { browserChannelOption } from "../../browserChannel.mjs";
-import path from "node:path";
-import os from "node:os";
+import { ipropertyBrowser } from "./browserChoice.mjs";
 import fs from "node:fs";
 
 
@@ -17,22 +14,18 @@ import fs from "node:fs";
 |   MIB\facebook-profile
 |
 | iProperty:
-|   MIB\iproperty-profile
+|   MIB\iproperty-brave-profile (Brave)
+|   MIB\iproperty-profile (Chrome, when Brave is not installed)
 |
 |--------------------------------------------------------------------------
 */
 
-const DEFAULT_PROFILE_DIR =
-  path.join(
-    os.homedir(),
-    "MIB",
-    "iproperty-profile"
-  );
+const BROWSER =
+  ipropertyBrowser();
 
 
 const IPROPERTY_PROFILE_DIR =
-  process.env.IPROPERTY_PROFILE_DIR ||
-  DEFAULT_PROFILE_DIR;
+  BROWSER.profileDir;
 
 
 const NAVIGATION_TIMEOUT =
@@ -117,7 +110,7 @@ export async function getIpropertyBrowserPage() {
   );
 
   console.log(
-    "STARTING IPROPERTY BROWSER"
+    `STARTING IPROPERTY BROWSER (${BROWSER.name})`
   );
 
   console.log(
@@ -140,7 +133,7 @@ export async function getIpropertyBrowserPage() {
     await launchPersistentContextSafe(
       IPROPERTY_PROFILE_DIR,
       {
-        ...browserChannelOption(),
+        ...BROWSER.launch,
         headless:
           false,
 
