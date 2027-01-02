@@ -7,7 +7,7 @@ import { closeIpropertyBrowser } from "./platforms/iproperty/browser.mjs";
 import { closeGoogleBrowser } from "./platforms/google/browser.mjs";
 import "dotenv/config";
 import "./nameSetup.mjs";
-import { canRun, pickWorkerRow, workerNamesFrom, DEFAULT_WORKER_NAME, INTAKE_WORKER, PAGE_WORKER, PAGE_POST_JOB, PAGE_DELETE_JOB } from "./identity.mjs";
+import { canRun, pickWorkerRow, workerNamesFrom, DEFAULT_WORKER_NAME, INTAKE_WORKER, PAGE_WORKER, PAGE_POST_JOB, PAGE_DELETE_JOB, PAGE_WALL_JOB, PROFILE_WALL_JOB } from "./identity.mjs";
 
 import { createClient } from "@supabase/supabase-js";
 
@@ -18,6 +18,7 @@ import {
 import {
   handleFacebookGroupPost,
 } from "./platforms/facebook/groupPost.mjs";
+import { handleTimelinePost } from "./platforms/facebook/timelinePost.mjs";
 import { handleFacebookDeletePost } from "./platforms/facebook/deletePost.mjs";
 import { postRowFor, FB_REMOVE_PAUSE_MS } from "./platforms/facebook/postRecord.mjs";
 
@@ -716,6 +717,13 @@ async function executeJob(
         job
       );
 
+    // On the profile's own wall (Woody) or the page's own wall (Patty), not in a group.
+    case PROFILE_WALL_JOB:
+      return await handleTimelinePost(job);
+
+    case PAGE_WALL_JOB:
+      return await handleTimelinePost(job, { asPage: true });
+
     case "facebook_delete_post":
       return await handleFacebookDeletePost(
         job
@@ -935,7 +943,7 @@ async function checkForJobs() {
       skipClaimsUntil = Date.now() + 45000;
     }
 
-    if (job.job_type === PAGE_POST_JOB) {
+    if (job.job_type === PAGE_POST_JOB || job.job_type === PAGE_WALL_JOB) {
       skipClaimsUntil = Date.now() + PAGE_POST_PAUSE_MS;
     }
 

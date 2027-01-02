@@ -97,7 +97,7 @@ function normalizeFacebookUrl(value) {
 |--------------------------------------------------------------------------
 */
 
-function normalizeImageUrls(payload) {
+export function normalizeImageUrls(payload) {
   const rawUrls =
     Array.isArray(
       payload?.image_urls
@@ -400,7 +400,7 @@ async function downloadImage(
 |--------------------------------------------------------------------------
 */
 
-async function downloadPropertyPhotos(
+export async function downloadPropertyPhotos(
   imageUrls,
   jobId
 ) {
@@ -488,7 +488,7 @@ function delay(ms) {
   );
 }
 
-async function cleanupTemporaryPhotos(
+export async function cleanupTemporaryPhotos(
   directory
 ) {
   if (!directory) {
@@ -692,7 +692,7 @@ async function findAddPhotosButton(
 |--------------------------------------------------------------------------
 */
 
-async function waitForPhotoUploadReady(
+export async function waitForPhotoUploadReady(
   page
 ) {
   console.log(

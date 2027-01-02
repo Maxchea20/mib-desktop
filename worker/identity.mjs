@@ -5,8 +5,8 @@
 |
 | Each worker has a name and only its own kind of jobs:
 |
-|   Woody   the posting worker (the default): Facebook groups AS YOUR PROFILE, Google Business, videos
-|   Patty   the page worker: Facebook groups AS YOUR PAGE, and nothing else
+|   Woody   the posting worker (the default): Facebook groups AS YOUR PROFILE and your own profile, Google Business, videos
+|   Patty   the page worker: Facebook groups AS YOUR PAGE and the page itself, and nothing else
 |   Becky   the intake worker: reads Facebook links from co-broke agents into draft listings, and posts to iProperty
 |
 | Start Becky with:   node worker/worker.mjs --name Becky
@@ -30,7 +30,10 @@ export const BECKY_JOB_TYPES = [INTAKE_JOB_TYPE, IPROPERTY_JOB];
 export const PAGE_WORKER = "Patty";
 export const PAGE_POST_JOB = "facebook_page_group_post";
 export const PAGE_DELETE_JOB = "facebook_page_delete_post";
-export const PAGE_JOB_TYPES = [PAGE_POST_JOB, PAGE_DELETE_JOB];
+/** A post on the page's own wall (Patty) and on the profile's own wall (Woody), not in a group. */
+export const PAGE_WALL_JOB = "facebook_page_post";
+export const PROFILE_WALL_JOB = "facebook_profile_post";
+export const PAGE_JOB_TYPES = [PAGE_POST_JOB, PAGE_DELETE_JOB, PAGE_WALL_JOB];
 /** Started with no name (the usual "npm run tauri dev"), one app runs BOTH workers. */
 export const DEFAULT_WORKERS = [DEFAULT_WORKER_NAME, INTAKE_WORKER];
 

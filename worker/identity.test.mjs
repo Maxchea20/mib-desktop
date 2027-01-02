@@ -19,6 +19,9 @@ test("the name comes from --name, --name=, or MIB_WORKER_NAME, tidied", () => {
 
 test("Becky takes only intake and iProperty jobs; Woody takes neither", () => {
   assert.equal(canRun("Woody", "facebook_group_post"), true);
+  assert.equal(canRun("Woody", "facebook_profile_post"), true);
+  assert.equal(canRun("Patty", "facebook_profile_post"), false);
+  assert.equal(canRun("Becky", "facebook_profile_post"), false);
   assert.equal(canRun("Woody", "iproperty_create_listing"), false);
   assert.equal(canRun("MIB Desktop", "iproperty_create_listing"), false);
   assert.equal(canRun("Becky", "iproperty_create_listing"), true);
@@ -55,7 +58,7 @@ test("started with no name, one app runs Woody and Becky; with a name, only that
 });
 
 test("Patty takes only page jobs, and nobody else ever takes them", () => {
-  for (const type of ["facebook_page_group_post", "facebook_page_delete_post"]) {
+  for (const type of ["facebook_page_group_post", "facebook_page_delete_post", "facebook_page_post"]) {
     assert.equal(canRun("Patty", type), true);
     for (const other of ["Woody", "Becky", "MIB Desktop"]) assert.equal(canRun(other, type), false);
   }
